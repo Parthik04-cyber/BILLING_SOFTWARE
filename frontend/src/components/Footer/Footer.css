@@ -1,0 +1,40 @@
+.app-footer {
+  background: linear-gradient(180deg, #f7f9fc 0%, #f1f4f9 100%);
+  border-top: 1px solid #e6ebf2;
+  padding: 18px 28px;
+  margin-top: auto;
+}
+
+.footer-content {
+  max-width: 1400px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.footer-text {
+  font-size: 13px;
+  color: #6b7280;
+  margin: 0;
+  line-height: 1.55;
+  letter-spacing: 0.2px;
+}
+
+.footer-text a {
+  color: #4f8cff;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.footer-text a:hover {
+  color: #1f6fe5;
+}
+
+@media (max-width: 768px) {
+  .app-footer {
+    padding: 16px 20px;
+  }
+
+  .footer-text {
+    font-size: 12px;
+  }
+}

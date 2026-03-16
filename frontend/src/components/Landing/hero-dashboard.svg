@@ -1,0 +1,41 @@
+<svg width="920" height="620" viewBox="0 0 920 620" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="920" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0D1A33" />
+      <stop offset="1" stop-color="#142B4D" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#21D4A9" />
+      <stop offset="1" stop-color="#4AA9FF" />
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1B2C4B" />
+      <stop offset="1" stop-color="#152545" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="920" height="620" rx="32" fill="url(#bg)" />
+  <rect x="36" y="38" width="848" height="544" rx="24" fill="#0F1E39" stroke="#2B4C73" stroke-width="2" />
+  <rect x="64" y="76" width="160" height="468" rx="18" fill="#122243" />
+  <rect x="86" y="112" width="116" height="18" rx="9" fill="#1D355E" />
+  <rect x="86" y="148" width="116" height="18" rx="9" fill="#1D355E" />
+  <rect x="86" y="184" width="116" height="18" rx="9" fill="#1D355E" />
+  <rect x="86" y="220" width="116" height="18" rx="9" fill="#1D355E" />
+  <rect x="260" y="96" width="594" height="116" rx="18" fill="url(#card)" />
+  <rect x="282" y="122" width="156" height="56" rx="12" fill="#1D355E" />
+  <rect x="456" y="122" width="156" height="56" rx="12" fill="#1D355E" />
+  <rect x="630" y="122" width="156" height="56" rx="12" fill="#1D355E" />
+  <rect x="260" y="232" width="360" height="190" rx="18" fill="url(#card)" />
+  <rect x="640" y="232" width="214" height="190" rx="18" fill="url(#card)" />
+  <rect x="260" y="444" width="594" height="104" rx="18" fill="#172B4E" />
+  <rect x="292" y="268" width="40" height="120" rx="8" fill="#1D355E" />
+  <rect x="344" y="292" width="40" height="96" rx="8" fill="#2C5C8F" />
+  <rect x="396" y="254" width="40" height="134" rx="8" fill="#21D4A9" />
+  <rect x="448" y="300" width="40" height="88" rx="8" fill="#2C5C8F" />
+  <rect x="500" y="274" width="40" height="114" rx="8" fill="#1D355E" />
+  <circle cx="746" cy="320" r="58" stroke="url(#accent)" stroke-width="14" />
+  <circle cx="746" cy="320" r="36" fill="#10243F" />
+  <path d="M704 472H830" stroke="#2C5C8F" stroke-width="8" stroke-linecap="round" />
+  <path d="M704 500H800" stroke="#1D355E" stroke-width="8" stroke-linecap="round" />
+  <path d="M704 528H780" stroke="#1D355E" stroke-width="8" stroke-linecap="round" />
+  <rect x="690" y="90" width="150" height="28" rx="14" fill="url(#accent)" />
+</svg>

@@ -1,0 +1,114 @@
+.admin-sidebar {
+  background: #111111;
+  border-right: none;
+  box-shadow: none;
+}
+
+.admin-sidebar .sidebar-brand {
+  background: transparent;
+  border-radius: 12px;
+  padding: 6px 6px 12px;
+  border-bottom: 1px solid #1f1f1f;
+  margin-bottom: 12px;
+  transition: background 0.2s ease;
+}
+
+.admin-sidebar .sidebar-brand:hover {
+  background: #1f1f1f;
+}
+
+.admin-sidebar .sidebar-brand strong {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.admin-sidebar .sidebar-brand .admin-tag {
+  display: inline-block;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 10px;
+  margin-top: 2px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.12);
+  padding: 2px 5px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.admin-sidebar .sidebar-menu {
+  gap: 2px;
+}
+
+.admin-sidebar .sidebar-menu .sidebar-link {
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 8px 12px;
+  transition: all 0.2s ease;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  position: relative;
+}
+
+.admin-sidebar .sidebar-icon {
+  font-size: 18px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.admin-sidebar .sidebar-menu .sidebar-link:hover {
+  background: #1f1f1f;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.admin-sidebar .sidebar-menu .sidebar-link.active {
+  background: #ffffff;
+  border-color: transparent;
+  color: #000000;
+  box-shadow: none;
+  font-weight: 600;
+  border-left: 3px solid #ffffff;
+  padding-left: 11px;
+}
+
+.admin-sidebar .sidebar-menu .sidebar-link.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 24px;
+  background: transparent;
+  border-radius: 0 3px 3px 0;
+}
+
+.admin-sidebar .logout {
+  color: #ffffff;
+  border-radius: 8px;
+  margin-top: auto;
+  border: 1.5px solid #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  padding: 8px 12px;
+  background: transparent;
+}
+
+.admin-sidebar .logout:hover {
+  background: transparent;
+  color: #ffffff;
+  border-color: #ffffff;
+}

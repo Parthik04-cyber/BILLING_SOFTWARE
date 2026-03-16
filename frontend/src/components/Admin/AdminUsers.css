@@ -1,0 +1,189 @@
+.users-list {
+  margin-bottom: 32px;
+}
+
+.users-list h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin: 0 0 16px 0;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #f0f0f0;
+}
+
+.users-table {
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: white;
+}
+
+.users-table .table-head {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1fr 1fr 1fr 1.5fr;
+  gap: 14px;
+  background: #2D3748;
+  padding: 13px;
+  font-weight: 700;
+  font-size: 11px;
+  color: #FFFFFF;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 2px solid #1F2937;
+}
+
+.users-table .table-row {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1fr 1fr 1fr 1.5fr;
+  gap: 14px;
+  align-items: center;
+  padding: 11px;
+  border-bottom: 1px solid #f0f0f0;
+  font-size: 12px;
+  background: white;
+}
+
+.users-table .table-row:last-child {
+  border-bottom: none;
+}
+
+.users-table .table-row:hover {
+  background: #F9FAFB;
+}
+
+.users-table .table-row strong {
+  color: #1a1a1a;
+  font-weight: 600;
+}
+
+.users-table .table-row span {
+  color: #666;
+}
+
+.role-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.role-badge.admin {
+  background: #e3f2fd;
+  color: #1565c0;
+}
+
+.role-badge.store {
+  background: #f3e5f5;
+  color: #6a1b9a;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.status-badge.active {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.status-badge.suspended {
+  background: #ffebee;
+  color: #c62828;
+}
+
+.status-badge.deleted {
+  background: #f5f5f5;
+  color: #616161;
+}
+
+.quick-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.action-btn {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  background: white;
+}
+
+.action-btn.suspend {
+  color: #f97316;
+  border-color: #f97316;
+}
+
+.action-btn.suspend:hover:not(:disabled) {
+  background: #fff7ed;
+}
+
+.action-btn.delete {
+  color: #dc2626;
+  border-color: #dc2626;
+}
+
+.action-btn.delete:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Sorting and Column Enhancements */
+.users-table .table-head .sortable {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  user-select: none;
+  transition: color 0.2s ease;
+}
+
+.users-table .table-head .sortable:hover {
+  color: #FFFFFF;
+}
+
+.sort-indicator {
+  display: inline-block;
+  font-size: 9px;
+  opacity: 0.5;
+}
+
+.sort-indicator.asc::after {
+  content: '▲';
+}
+
+.sort-indicator.desc::after {
+  content: '▼';
+}
+
+/* Currency and numeric alignment */
+.numeric,
+.currency {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .users-table .table-head,
+  .users-table .table-row {
+    grid-template-columns: 1fr;
+  }
+}

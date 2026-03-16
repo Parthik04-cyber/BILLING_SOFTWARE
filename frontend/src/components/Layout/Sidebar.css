@@ -1,0 +1,161 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+.app-sidebar {
+  width: 196px;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: #111111;
+  border-right: 1px solid #000000;
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 10;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+}
+
+.sidebar-brand {
+  display: block;
+  padding: 6px 6px 12px;
+  border-bottom: 1px solid #1f1f1f;
+  text-decoration: none;
+  border-radius: 12px;
+  transition: background 0.2s ease;
+}
+
+.sidebar-brand:hover {
+  background: #1f1f1f;
+}
+
+.sidebar-brand strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.sidebar-brand em {
+  display: block;
+  font-size: 12px;
+  color: #a0a0a0;
+  font-style: normal;
+  margin-top: 2px;
+}
+
+.sidebar-brand span {
+  font-size: 13px;
+  color: #808080;
+  margin-top: 6px;
+  display: inline-block;
+}
+
+.sidebar-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sidebar-link:hover {
+  background: #1f1f1f;
+  color: #ffffff;
+}
+
+.sidebar-link.active {
+  background: #ffffff;
+  color: #000000;
+  border-left: 3px solid #ffffff;
+  padding-left: 11px;
+}
+
+.sidebar-link.logout {
+  margin-top: auto;
+  background: transparent;
+  color: #ffffff;
+  border: 1.5px solid #ffffff;
+  font-weight: 600;
+}
+
+.app-layout {
+  min-height: 100vh;
+  display: flex;
+  background: #ffffff;
+}
+
+body.subscription-page-active .app-layout {
+  background: transparent;
+}
+
+.app-main {
+  margin-left: 196px;
+  width: calc(100% - 196px);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+body.subscription-page-active .app-main {
+  background: transparent;
+}
+
+.app-main.admin-main {
+  background: #f5f7fb;
+}
+
+.app-content-wrapper {
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.app-content-wrapper.admin-content-wrapper {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+@media (max-width: 1024px) {
+  .app-sidebar {
+    width: 196px;
+  }
+
+  .app-main {
+    margin-left: 196px;
+    width: calc(100% - 196px);
+  }
+}
+
+@media (max-width: 520px) {
+  .app-sidebar {
+    position: static;
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: none;
+    border-bottom: 1px solid #1f1f1f;
+  }
+
+  .app-main {
+    margin-left: 0;
+    width: 100%;
+  }
+}
