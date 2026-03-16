@@ -4,6 +4,7 @@ const userService = require("../services/userService");
 const subscriptionService = require("../services/subscriptionService");
 const { generateStoreApprovalLink } = require('../utils/approvalToken');
 const { sendStoreRegistrationApprovalEmail, sendPasswordResetOTP } = require('../utils/mailer');
+const { resolvePublicApiBaseUrl } = require('../utils/publicApiBaseUrl');
 const {
   validateRegister,
   validateLogin,
@@ -291,7 +292,7 @@ const register = async (req, res) => {
 
   // Notify admin for one-click approval/rejection from email.
   try {
-    const baseUrl = process.env.PUBLIC_API_BASE_URL || 'http://localhost:5000';
+    const baseUrl = resolvePublicApiBaseUrl({ request: req, requirePublic: true });
     const links = {
       approve: generateStoreApprovalLink(store.id, 'approve', baseUrl),
       reject: generateStoreApprovalLink(store.id, 'reject', baseUrl)
@@ -505,7 +506,7 @@ const switchStore = async (req, res) => {
   res.json({
     token,
     storeId,
-    storeName: store.name,
+    storeName: store.name || store.store_name || null,
   });
 };
 
@@ -588,7 +589,8 @@ const completeSubscriptionPayment = async (req, res) => {
         amount: normalizedAmount,
         transactionId,
         gatewayResponse: {},
-        paymentConfirmation: normalizedConfirmation
+        paymentConfirmation: normalizedConfirmation,
+        request: req
       });
 
       res.json({

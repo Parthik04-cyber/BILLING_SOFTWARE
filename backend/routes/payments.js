@@ -13,12 +13,15 @@ router.post('/submit-manual',
   requireStore, 
   asyncHandler(async (req, res) => {
     const manualPaymentService = require('../services/manualPaymentService');
-    const result = await manualPaymentService.submitManualPayment(
-      req.body.transactionId,
-      req.body.amount,
-      req.storeId,
-      req.userId
-    );
+    const result = await manualPaymentService.submitManualPayment({
+      transactionId: req.body.transactionId,
+      amount: req.body.amount,
+      plan: req.body.plan,
+      ownerEmail: req.body.ownerEmail,
+      storeName: req.body.storeName,
+      storeId: req.storeId,
+      request: req
+    });
     res.status(201).json(result);
   })
 );

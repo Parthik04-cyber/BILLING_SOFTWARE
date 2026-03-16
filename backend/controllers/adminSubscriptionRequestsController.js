@@ -258,20 +258,6 @@ const approveRequest = async (req, res) => {
   const afterAction = await getSubscriptionWithContext(id);
   const request = mapRequest(afterAction.subscription, afterAction.store, afterAction.user);
 
-  try {
-    if (request.user?.email) {
-      await sendSubscriptionDecisionEmail({
-        toEmail: request.user.email,
-        userName: request.user.username,
-        planType: request.planType,
-        transactionId: request.transactionId,
-        status: 'approved'
-      });
-    }
-  } catch (error) {
-    console.error('Failed to send subscription approval email:', error.message);
-  }
-
   res.json({
     message: 'Subscription approved successfully',
     request

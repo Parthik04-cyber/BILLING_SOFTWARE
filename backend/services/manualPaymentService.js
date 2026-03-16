@@ -6,6 +6,33 @@ const {
   sendPaymentRejectedEmail 
 } = require('../utils/mailer');
 const { generatePaymentApprovalLink } = require('../utils/approvalToken');
+const { resolvePublicApiBaseUrl } = require('../utils/publicApiBaseUrl');
+
+const normalizeText = (value) => String(value || '').trim();
+
+const getSubscriptionDurationMonths = (billingCycle) => (billingCycle === 'yearly' ? 12 : 1);
+let subscriptionsSchemaCache = null;
+
+const canSelectColumn = async (table, column) => {
+  const { error } = await supabase.from(table).select(column).limit(1);
+  return !error;
+};
+
+const getSubscriptionsSchemaSupport = async () => {
+  if (subscriptionsSchemaCache) {
+    return subscriptionsSchemaCache;
+  }
+
+  subscriptionsSchemaCache = {
+    paymentGateway: await canSelectColumn('subscriptions', 'payment_gateway'),
+    activatedAt: await canSelectColumn('subscriptions', 'activated_at'),
+    transactionId: await canSelectColumn('subscriptions', 'transaction_id'),
+    startDate: await canSelectColumn('subscriptions', 'subscription_start_date'),
+    endDate: await canSelectColumn('subscriptions', 'subscription_end_date')
+  };
+
+  return subscriptionsSchemaCache;
+};
 
 /**
  * Submit manual payment with transaction ID
@@ -16,8 +43,19 @@ const { generatePaymentApprovalLink } = require('../utils/approvalToken');
  * @param {number} data.amount - Payment amount
  * @returns {Promise<Object>} - Created payment record
  */
-const submitManualPayment = async ({ storeId, transactionId, plan, amount, ownerEmail, storeName }) => {
-  if (!storeId || !transactionId || !plan || !amount) {
+const submitManualPayment = async ({
+  storeId,
+  transactionId,
+  plan,
+  amount,
+  ownerEmail,
+  storeName,
+  request
+}) => {
+  const normalizedTxn = normalizeText(transactionId);
+  const numericAmount = Number(amount);
+
+  if (!storeId || !normalizedTxn || !plan || !numericAmount) {
     throw new ValidationError('Missing required payment fields');
   }
 
@@ -26,11 +64,19 @@ const submitManualPayment = async ({ storeId, transactionId, plan, amount, owner
     supabase
       .from('payments')
       .select('*')
-      .eq('razorpay_payment_id', transactionId)
+      .eq('razorpay_payment_id', normalizedTxn)
       .maybeSingle()
   );
 
   if (existingPayment) {
+    if (existingPayment.store_id === storeId) {
+      return {
+        success: true,
+        payment: existingPayment,
+        idempotent: true,
+        message: 'Duplicate submission ignored. Payment is already recorded.'
+      };
+    }
     throw new ValidationError('This transaction ID has already been submitted');
   }
 
@@ -53,11 +99,11 @@ const submitManualPayment = async ({ storeId, transactionId, plan, amount, owner
       .from('payments')
       .insert({
         store_id: storeId,
-        amount: amount,
+        amount: numericAmount,
         currency: 'INR',
         status: 'pending',
         gateway: 'manual_upi',
-        razorpay_payment_id: transactionId, // Using this field for transaction ID
+        razorpay_payment_id: normalizedTxn, // Using this field for transaction ID
         raw_event: {
           plan,
           submitted_at: new Date().toISOString(),
@@ -69,9 +115,9 @@ const submitManualPayment = async ({ storeId, transactionId, plan, amount, owner
   );
 
   // Generate approval/rejection links
-  const baseUrl = process.env.PUBLIC_API_BASE_URL || 'http://localhost:5000';
-  const approveLink = generatePaymentApprovalLink(transactionId, 'approve', baseUrl);
-  const rejectLink = generatePaymentApprovalLink(transactionId, 'reject', baseUrl);
+  const baseUrl = resolvePublicApiBaseUrl({ request, requirePublic: true });
+  const approveLink = generatePaymentApprovalLink(normalizedTxn, 'approve', baseUrl);
+  const rejectLink = generatePaymentApprovalLink(normalizedTxn, 'reject', baseUrl);
 
   // Send email to admin
   try {
@@ -80,8 +126,8 @@ const submitManualPayment = async ({ storeId, transactionId, plan, amount, owner
         store_name: storeName || store.name,
         owner_email: ownerEmail,
         plan,
-        amount,
-        transaction_id: transactionId
+        amount: numericAmount,
+        transaction_id: normalizedTxn
       },
       {
         approve: approveLink,
@@ -106,13 +152,15 @@ const submitManualPayment = async ({ storeId, transactionId, plan, amount, owner
  * @returns {Promise<Object>} - Updated payment and store
  */
 const approvePayment = async (transactionId) => {
+  const normalizedTxn = normalizeText(transactionId);
+
   // Find payment by transaction ID
   const payment = await executeQuery(() =>
     supabase
       .from('payments')
       .select('*')
-      .eq('razorpay_payment_id', transactionId)
-      .single()
+      .eq('razorpay_payment_id', normalizedTxn)
+      .maybeSingle()
   );
 
   if (!payment) {
@@ -120,7 +168,22 @@ const approvePayment = async (transactionId) => {
   }
 
   if (payment.status === 'paid') {
-    throw new ValidationError('Payment already approved');
+    // Idempotent approval: already paid and processed.
+    const storeSnapshot = await executeQuery(() =>
+      supabase
+        .from('stores')
+        .select('*')
+        .eq('id', payment.store_id)
+        .maybeSingle()
+    );
+
+    return {
+      success: true,
+      payment,
+      store: storeSnapshot,
+      idempotent: true,
+      message: 'Payment already approved. No further action needed.'
+    };
   }
 
   // Update payment status to paid
@@ -159,15 +222,29 @@ const approvePayment = async (transactionId) => {
       .single()
   );
 
+  const billingCycle = payment.raw_event?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const now = new Date();
+  const validUntil = new Date(now.getTime());
+  validUntil.setMonth(validUntil.getMonth() + getSubscriptionDurationMonths(billingCycle));
+
+  const subscriptionsSchema = await getSubscriptionsSchemaSupport();
+  const subscriptionUpdatePayload = {
+    approval_status: 'approved',
+    is_active: true,
+    payment_status: 'paid'
+  };
+
+  if (subscriptionsSchema.paymentGateway) subscriptionUpdatePayload.payment_gateway = payment.gateway || 'manual_upi';
+  if (subscriptionsSchema.activatedAt) subscriptionUpdatePayload.activated_at = now.toISOString();
+  if (subscriptionsSchema.transactionId) subscriptionUpdatePayload.transaction_id = normalizedTxn;
+  if (subscriptionsSchema.startDate) subscriptionUpdatePayload.subscription_start_date = now.toISOString();
+  if (subscriptionsSchema.endDate) subscriptionUpdatePayload.subscription_end_date = validUntil.toISOString();
+
   // Update subscription if exists
   await executeQuery(() =>
     supabase
       .from('subscriptions')
-      .update({
-        approval_status: 'approved',
-        is_active: true,
-        payment_status: 'paid'
-      })
+      .update(subscriptionUpdatePayload)
       .eq('store_id', payment.store_id)
   );
 
@@ -176,11 +253,7 @@ const approvePayment = async (transactionId) => {
     const ownerEmail = store.users?.email || store.owner_email;
     const plan = payment.raw_event?.plan || 'standard';
     
-    await sendStoreActivationEmail({
-      store_name: store.name,
-      owner_email: ownerEmail,
-      plan
-    });
+    await sendStoreActivationEmail(ownerEmail, store.name, plan, validUntil.toISOString());
   } catch (error) {
     console.error('Failed to send activation email:', error.message);
   }
@@ -200,13 +273,15 @@ const approvePayment = async (transactionId) => {
  * @returns {Promise<Object>} - Updated payment
  */
 const rejectPayment = async (transactionId, reason = 'Payment verification failed') => {
+  const normalizedTxn = normalizeText(transactionId);
+
   // Find payment by transaction ID
   const payment = await executeQuery(() =>
     supabase
       .from('payments')
       .select('*')
-      .eq('razorpay_payment_id', transactionId)
-      .single()
+      .eq('razorpay_payment_id', normalizedTxn)
+      .maybeSingle()
   );
 
   if (!payment) {
@@ -250,7 +325,7 @@ const rejectPayment = async (transactionId, reason = 'Payment verification faile
     await sendPaymentRejectedEmail({
       store_name: store.name,
       owner_email: ownerEmail,
-      transaction_id: transactionId,
+      transaction_id: normalizedTxn,
       admin_reason: reason
     });
   } catch (error) {

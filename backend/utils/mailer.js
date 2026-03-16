@@ -322,28 +322,47 @@ async function sendSubscriptionDecisionEmail({
     ? `Subscription Approved - ${planLabel} Plan`
     : `Subscription Rejected - ${planLabel} Plan`;
 
-  const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-      <h2 style="color: ${isApproved ? '#15803d' : '#b91c1c'}; border-bottom: 2px solid ${isApproved ? '#22c55e' : '#ef4444'}; padding-bottom: 10px;">
-        ${isApproved ? 'Subscription Approved' : 'Subscription Rejected'}
-      </h2>
-      <p>Hello ${userName || 'User'},</p>
-      <p>Your subscription payment request has been <strong>${normalizedStatus}</strong> by our admin team.</p>
-      <ul>
-        <li><strong>Plan:</strong> ${planLabel}</li>
-        <li><strong>Transaction ID:</strong> ${transactionId || 'N/A'}</li>
-        <li><strong>Status:</strong> ${normalizedStatus}</li>
-      </ul>
-      ${!isApproved ? `<p><strong>Reason:</strong> ${reason || 'Payment could not be verified.'}</p>` : ''}
-      <p>${isApproved ? 'Your subscription is now active.' : 'Please submit a new confirmation with correct payment details.'}</p>
-    </div>
-  `;
+  const text = isApproved
+    ? `Hello ${userName || 'User'},\n\nCongratulations! Your ${planLabel} subscription is now active.\n\nThank you for your payment.`
+    : `Hello ${userName || 'User'},\n\nYour ${planLabel} subscription request was rejected.${reason ? `\nReason: ${reason}` : ''}`;
 
   await transporter.sendMail({
     from: fromEmail,
     to: toEmail,
     subject,
-    html
+    text,
+    html: text.replace(/\n/g, '<br/>')
+  });
+}
+
+async function sendPaymentSuccessEmail({
+  toEmail,
+  userName,
+  planType,
+  activated = false
+}) {
+  if (!toEmail) {
+    return;
+  }
+  if (!transporter) {
+    console.warn('sendPaymentSuccessEmail skipped: SMTP not configured');
+    return;
+  }
+
+  const planLabel = planType ? `${String(planType).charAt(0).toUpperCase()}${String(planType).slice(1)}` : 'Selected';
+  const subject = activated
+    ? `Subscription Active - ${planLabel} Plan`
+    : `Payment Received - ${planLabel} Plan`;
+  const text = activated
+    ? `Hello ${userName || 'User'},\n\nCongratulations! Your ${planLabel} subscription is now active.\n\nThank you for your payment.`
+    : `Hello ${userName || 'User'},\n\nCongratulations! Your payment for the ${planLabel} plan was received successfully.\n\nYour subscription will be activated after admin approval.`;
+
+  await transporter.sendMail({
+    from: fromEmail,
+    to: toEmail,
+    subject,
+    text,
+    html: text.replace(/\n/g, '<br/>')
   });
 }
 
@@ -1006,6 +1025,7 @@ module.exports = {
   sendApprovalConfirmationEmail,
   sendRegistrationConfirmationEmail,
   sendPaymentSubmittedToAdminEmail,
+  sendPaymentSuccessEmail,
   sendStoreActivationEmail,
   sendPaymentRejectionEmail,
   sendSubscriptionDecisionEmail,

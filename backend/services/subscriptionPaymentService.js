@@ -4,11 +4,16 @@
  */
 
 const { supabase, executeQuery } = require('../config/supabase');
-const { sendStoreApprovalEmail } = require('../utils/mailer');
+const { sendStoreApprovalEmail, sendPaymentSuccessEmail } = require('../utils/mailer');
 const { generateApprovalLink } = require('../utils/approvalToken');
 const { ValidationError, NotFoundError } = require('../utils/errors');
+const { resolvePublicApiBaseUrl } = require('../utils/publicApiBaseUrl');
 
 let usersSchemaCache = null;
+let subscriptionsSchemaCache = null;
+let paymentsSchemaCache = null;
+
+const normalizeText = (value) => String(value || '').trim();
 
 const canSelectColumn = async (table, column) => {
   const { error } = await supabase.from(table).select(column).limit(1);
@@ -28,6 +33,25 @@ const getUsersSchemaSupport = async () => {
   return usersSchemaCache;
 };
 
+const getSubscriptionsSchemaSupport = async () => {
+  if (subscriptionsSchemaCache) {
+    return subscriptionsSchemaCache;
+  }
+
+  subscriptionsSchemaCache = {
+    gatewayResponse: await canSelectColumn('subscriptions', 'gateway_response'),
+    amount: await canSelectColumn('subscriptions', 'amount'),
+    transactionId: await canSelectColumn('subscriptions', 'transaction_id'),
+    paymentGateway: await canSelectColumn('subscriptions', 'payment_gateway'),
+    activatedAt: await canSelectColumn('subscriptions', 'activated_at'),
+    paymentStatus: await canSelectColumn('subscriptions', 'payment_status'),
+    approvalStatus: await canSelectColumn('subscriptions', 'approval_status'),
+    isActive: await canSelectColumn('subscriptions', 'is_active')
+  };
+
+  return subscriptionsSchemaCache;
+};
+
 const getAuthUserEmail = async (userId) => {
   if (!userId) {
     return '';
@@ -42,6 +66,27 @@ const getAuthUserEmail = async (userId) => {
   } catch (error) {
     return '';
   }
+};
+
+const getPaymentsSchemaSupport = async () => {
+  if (paymentsSchemaCache) {
+    return paymentsSchemaCache;
+  }
+
+  paymentsSchemaCache = {
+    userId: await canSelectColumn('payments', 'user_id'),
+    storeId: await canSelectColumn('payments', 'store_id'),
+    subscriptionId: await canSelectColumn('payments', 'subscription_id'),
+    amount: await canSelectColumn('payments', 'amount'),
+    currency: await canSelectColumn('payments', 'currency'),
+    status: await canSelectColumn('payments', 'status'),
+    gateway: await canSelectColumn('payments', 'gateway'),
+    razorpayPaymentId: await canSelectColumn('payments', 'razorpay_payment_id'),
+    rawEvent: await canSelectColumn('payments', 'raw_event'),
+    capturedAt: await canSelectColumn('payments', 'captured_at')
+  };
+
+  return paymentsSchemaCache;
 };
 
 /**
@@ -62,10 +107,13 @@ const processSuccessfulPayment = async ({
   amount,
   transactionId,
   gatewayResponse,
-  paymentConfirmation = {}
+  paymentConfirmation = {},
+  request
 }) => {
   // Validate inputs
   const numericAmount = Number(amount);
+  const normalizedTransactionId = normalizeText(transactionId);
+
   if (!storeId || !planType || !billingCycle || !transactionId) {
     throw new ValidationError('Missing required payment information', {
       expected: ['storeId', 'planType', 'billingCycle', 'amount', 'transactionId'],
@@ -83,6 +131,10 @@ const processSuccessfulPayment = async ({
     throw new ValidationError('Amount must be a positive number', {
       receivedAmount: amount
     });
+  }
+
+  if (!normalizedTransactionId) {
+    throw new ValidationError('Transaction ID is required');
   }
 
   // Get store details
@@ -123,7 +175,7 @@ const processSuccessfulPayment = async ({
     screenshotDataUrl: paymentConfirmation?.screenshotDataUrl || null,
     screenshotName: paymentConfirmation?.screenshotName || null,
     screenshotMimeType: paymentConfirmation?.screenshotMimeType || null,
-    transactionId,
+    transactionId: normalizedTransactionId,
     planType,
     billingCycle,
     submittedAt: new Date().toISOString()
@@ -133,6 +185,81 @@ const processSuccessfulPayment = async ({
     ...(gatewayResponse || {}),
     paymentConfirmation: resolvedPaymentConfirmation
   };
+
+  const paymentGateway = normalizeText(gatewayResponse?.gateway || gatewayResponse?.method || 'manual_upi') || 'manual_upi';
+
+  const subscriptionsSchema = await getSubscriptionsSchemaSupport();
+
+  // Idempotency guard: if transaction is already tied to a subscription, return it.
+  if (subscriptionsSchema.transactionId) {
+    const duplicateByTxn = await executeQuery(() =>
+      supabase
+        .from('subscriptions')
+        .select('*')
+        .eq('transaction_id', normalizedTransactionId)
+        .maybeSingle()
+    );
+
+    if (duplicateByTxn) {
+      if (duplicateByTxn.store_id !== storeId) {
+        throw new ValidationError('Transaction ID already belongs to another store');
+      }
+
+      return {
+        success: true,
+        subscription: {
+          id: duplicateByTxn.id,
+          store_id: duplicateByTxn.store_id,
+          plan_type: duplicateByTxn.plan_type,
+          billing_cycle: duplicateByTxn.billing_cycle,
+          payment_status: duplicateByTxn.payment_status,
+          approval_status: duplicateByTxn.approval_status,
+          is_active: duplicateByTxn.is_active,
+          amount: duplicateByTxn.amount
+        },
+        store: {
+          id: store.id,
+          name: store.name || store.store_name || 'Store',
+          owner_email: store.owner_email || ownerProfile?.email || ownerAuthEmail || ''
+        },
+        message: 'Duplicate payment submission ignored. Existing payment request is already recorded.',
+        idempotent: true,
+        emailSent: true
+      };
+    }
+  }
+
+  const subscriptionPayload = {
+    plan_type: planType,
+    billing_cycle: billingCycle
+  };
+
+  if (subscriptionsSchema.paymentStatus) {
+    subscriptionPayload.payment_status = 'paid';
+  }
+  if (subscriptionsSchema.approvalStatus) {
+    subscriptionPayload.approval_status = 'pending';
+  }
+  if (subscriptionsSchema.isActive) {
+    subscriptionPayload.is_active = false;
+  }
+
+  if (subscriptionsSchema.amount) {
+    subscriptionPayload.amount = numericAmount;
+  }
+  if (subscriptionsSchema.transactionId) {
+    subscriptionPayload.transaction_id = normalizedTransactionId;
+  }
+  if (subscriptionsSchema.paymentGateway) {
+    subscriptionPayload.payment_gateway = paymentGateway;
+  }
+  if (subscriptionsSchema.activatedAt) {
+    subscriptionPayload.activated_at = null;
+  }
+
+  if (subscriptionsSchema.gatewayResponse) {
+    subscriptionPayload.gateway_response = mergedGatewayResponse;
+  }
 
   // Get or create subscription
   let subscription = await executeQuery(() =>
@@ -150,41 +277,96 @@ const processSuccessfulPayment = async ({
         .from('subscriptions')
         .insert({
           store_id: storeId,
-          plan_type: planType,
-          billing_cycle: billingCycle,
-          payment_status: 'paid',
-          approval_status: 'pending', // Waiting for admin approval
-          is_active: false, // Not active until approved
-          amount: numericAmount,
-          transaction_id: transactionId,
-          gateway_response: mergedGatewayResponse
+          ...subscriptionPayload
         })
         .select()
         .single()
     );
   } else {
+    if (subscription.approval_status === 'approved' && subscription.is_active) {
+      throw new ValidationError('Store already has an active approved subscription');
+    }
+
+    if (subscription.approval_status === 'pending' && subscription.payment_status === 'paid') {
+      if (subscriptionsSchema.transactionId && normalizeText(subscription.transaction_id) !== normalizedTransactionId) {
+        throw new ValidationError('A paid subscription request is already pending admin approval');
+      }
+
+      return {
+        success: true,
+        subscription: {
+          id: subscription.id,
+          store_id: subscription.store_id,
+          plan_type: subscription.plan_type,
+          billing_cycle: subscription.billing_cycle,
+          payment_status: subscription.payment_status,
+          approval_status: subscription.approval_status,
+          is_active: subscription.is_active,
+          amount: subscription.amount
+        },
+        store: {
+          id: store.id,
+          name: store.name || store.store_name || 'Store',
+          owner_email: store.owner_email || ownerProfile?.email || ownerAuthEmail || ''
+        },
+        message: 'Payment already submitted and awaiting admin approval.',
+        idempotent: true,
+        emailSent: true
+      };
+    }
+
     // Update existing subscription after payment
     subscription = await executeQuery(() =>
       supabase
         .from('subscriptions')
-        .update({
-          plan_type: planType,
-          billing_cycle: billingCycle,
-          payment_status: 'paid',
-          approval_status: 'pending',
-          is_active: false,
-          amount: numericAmount,
-          transaction_id: transactionId,
-          gateway_response: mergedGatewayResponse
-        })
+        .update(subscriptionPayload)
         .eq('id', subscription.id)
         .select()
         .single()
     );
   }
 
+  // Persist payment row for transaction-level uniqueness and audit.
+  // Unique index on payments.razorpay_payment_id prevents duplicate transaction creation.
+  const paymentsSchema = await getPaymentsSchemaSupport();
+  const paymentPayload = {};
+
+  if (paymentsSchema.userId) paymentPayload.user_id = store.owner_id || null;
+  if (paymentsSchema.storeId) paymentPayload.store_id = storeId;
+  if (paymentsSchema.subscriptionId) paymentPayload.subscription_id = subscription.id;
+  if (paymentsSchema.amount) paymentPayload.amount = numericAmount;
+  if (paymentsSchema.currency) paymentPayload.currency = 'INR';
+  if (paymentsSchema.status) paymentPayload.status = 'paid';
+  if (paymentsSchema.gateway) paymentPayload.gateway = paymentGateway;
+  if (paymentsSchema.razorpayPaymentId) paymentPayload.razorpay_payment_id = normalizedTransactionId;
+  if (paymentsSchema.rawEvent) paymentPayload.raw_event = mergedGatewayResponse;
+  if (paymentsSchema.capturedAt) paymentPayload.captured_at = new Date().toISOString();
+
+  try {
+    if (Object.keys(paymentPayload).length > 0 && paymentsSchema.razorpayPaymentId) {
+      await executeQuery(() =>
+      supabase
+        .from('payments')
+        .upsert(
+          paymentPayload,
+          {
+            onConflict: 'razorpay_payment_id'
+          }
+        )
+      );
+    } else if (Object.keys(paymentPayload).length > 0) {
+      await executeQuery(() =>
+        supabase
+          .from('payments')
+          .insert(paymentPayload)
+      );
+    }
+  } catch (paymentPersistError) {
+    console.warn(`Payment audit persistence skipped: ${paymentPersistError.message}`);
+  }
+
   // Generate secure approval/rejection links
-  const baseUrl = process.env.PUBLIC_API_BASE_URL || 'http://localhost:5000';
+  const baseUrl = resolvePublicApiBaseUrl({ request, requirePublic: true });
   const approvalLink = generateApprovalLink(subscription.id, 'approve', baseUrl);
   const rejectionLink = generateApprovalLink(subscription.id, 'reject', baseUrl);
 
@@ -211,6 +393,19 @@ const processSuccessfulPayment = async ({
     console.error(`❌ Failed to send approval email: ${error.message}`);
     // Don't fail the payment processing if email fails
     // The approval can still be done from the admin dashboard
+  }
+
+  try {
+    if (resolvedPaymentConfirmation.email) {
+      await sendPaymentSuccessEmail({
+        toEmail: resolvedPaymentConfirmation.email,
+        userName: resolvedPaymentConfirmation.name,
+        planType,
+        activated: false
+      });
+    }
+  } catch (error) {
+    console.error(`❌ Failed to send payment success email: ${error.message}`);
   }
 
   return {
@@ -241,13 +436,24 @@ const processSuccessfulPayment = async ({
  * @returns {Promise<Object>} - Subscription with payment details
  */
 const getPaymentStatus = async (subscriptionId) => {
-  const subscription = await executeQuery(() =>
+  let subscription = await executeQuery(() =>
     supabase
       .from('subscriptions')
       .select('*')
       .eq('id', subscriptionId)
-      .single()
+      .maybeSingle()
   );
+
+  // Backward compatibility: some callers pass store_id here.
+  if (!subscription) {
+    subscription = await executeQuery(() =>
+      supabase
+        .from('subscriptions')
+        .select('*')
+        .eq('store_id', subscriptionId)
+        .maybeSingle()
+    );
+  }
 
   if (!subscription) {
     throw new NotFoundError('Subscription not found');

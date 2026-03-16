@@ -150,23 +150,6 @@ const approveSubscription = async (req, res) => {
     // Don't fail the approval if email fails
   }
 
-  try {
-    const owner = await getStoreOwnerProfile(store?.owner_id);
-    const ownerAuthEmail = await getAuthUserEmail(store?.owner_id);
-    const toEmail = owner?.email || store?.owner_email || ownerAuthEmail;
-    if (toEmail) {
-      await sendSubscriptionDecisionEmail({
-        toEmail,
-        userName: owner?.username || toEmail,
-        planType: subscription?.plan_type,
-        transactionId: subscription?.transaction_id,
-        status: 'approved'
-      });
-    }
-  } catch (err) {
-    console.error('Failed to send user approval email:', err.message);
-  }
-
   res.json({
     message: 'Subscription approved successfully',
     subscription: approvedSubscription,

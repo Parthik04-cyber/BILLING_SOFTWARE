@@ -7,7 +7,6 @@ const rateLimit = require('express-rate-limit');
 const corsOptions = require('./config/cors');
 const { validateEnv } = require('./config/env');
 const errorHandler = require('./middleware/errorHandler');
-const checkStoreApproval = require('./middleware/checkStoreApproval');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -74,9 +73,6 @@ app.use('/api/admin/approval', require('./routes/adminApproval'));
 // Subscriptions Routes - Payment completion and status
 app.use('/api/subscriptions', require('./routes/subscriptions'));
 
-// Store approval middleware - check if store is approved before dashboard access
-app.use(checkStoreApproval);
-
 // AI Intelligence Layer Routes
 app.use('/api/ai', require('./routes/ai'));
 
@@ -88,7 +84,6 @@ app.use('/api/invoices', require('./routes/invoices'));
 // app.use('/api/sales', require('./routes/sales'));
 // app.use('/api/settings', require('./routes/settings'));
 app.use('/api/admin', require('./routes/admin'));
-// app.use('/api/subscription', require('./routes/subscription'));
 
 // Error handling middleware
 app.use(errorHandler);
@@ -99,8 +94,35 @@ app.use((req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
+const HOST = process.env.HOST || '0.0.0.0';
+const FALLBACK_PORT = Number(process.env.FALLBACK_PORT || Number(PORT) + 1);
 
-app.listen(PORT, () => {
-  console.log(`\n🚀 Server running on port ${PORT}`);
-  console.log(`📝 Visit http://localhost:${PORT}/api/health\n`);
-});
+const startServer = (port, allowFallback) => {
+  const server = app.listen(port, HOST, () => {
+    if (port !== Number(PORT)) {
+      console.warn(`\n⚠️  Port ${PORT} is busy. Started server on fallback port ${port}.`);
+    }
+    console.log(`\n🚀 Server running on ${HOST}:${port}`);
+    console.log(`📝 Visit http://localhost:${port}/api/health\n`);
+  });
+
+  server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE') {
+      if (allowFallback && port !== FALLBACK_PORT) {
+        console.warn(`⚠️  Port ${port} is already in use. Retrying on port ${FALLBACK_PORT}...`);
+        return startServer(FALLBACK_PORT, false);
+      }
+
+      console.error(`❌ Unable to start server: port ${port} is already in use.`);
+      console.error('Set PORT/FALLBACK_PORT in backend/.env or stop the conflicting process.');
+      process.exit(1);
+    }
+
+    console.error('❌ Failed to start server:', error.message);
+    process.exit(1);
+  });
+
+  return server;
+};
+
+startServer(Number(PORT), true);

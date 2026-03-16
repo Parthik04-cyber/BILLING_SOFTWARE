@@ -4,6 +4,7 @@
  */
 
 const subscriptionPaymentService = require('../services/subscriptionPaymentService');
+const { supabase, executeQuery } = require('../config/supabase');
 const { ValidationError, ForbiddenError } = require('../utils/errors');
 
 const serializePendingSubscription = (subscription) => {
@@ -21,6 +22,135 @@ const serializePendingSubscription = (subscription) => {
     approvalStatus: subscription.approval_status,
     transactionId: subscription.transaction_id,
     createdAt: subscription.created_at
+  };
+};
+
+const toStatusPayload = ({ store, subscription }) => {
+  const now = Date.now();
+  const storeApprovalState = String(store?.approval_status || store?.status || '').toLowerCase();
+
+  if (storeApprovalState && storeApprovalState !== 'approved' && storeApprovalState !== 'active') {
+    return {
+      status: storeApprovalState,
+      canAccess: false,
+      reason: `Store is ${storeApprovalState}.`,
+      plan_type: null,
+      billing_cycle: null,
+      payment_status: null,
+      approval_status: storeApprovalState,
+      subscription: null
+    };
+  }
+
+  if (!subscription) {
+    return {
+      status: 'no_subscription',
+      canAccess: false,
+      reason: 'No subscription found for this store.',
+      plan_type: null,
+      billing_cycle: null,
+      payment_status: null,
+      approval_status: null,
+      subscription: null
+    };
+  }
+
+  const approvalStatus = String(subscription.approval_status || '').toLowerCase();
+  const paymentStatus = String(subscription.payment_status || '').toLowerCase();
+
+  if (approvalStatus === 'pending') {
+    return {
+      status: 'awaiting_approval',
+      canAccess: false,
+      reason: 'Subscription payment is pending admin approval.',
+      plan_type: subscription.plan_type,
+      billing_cycle: subscription.billing_cycle,
+      payment_status: paymentStatus || null,
+      approval_status: approvalStatus,
+      subscription
+    };
+  }
+
+  if (approvalStatus === 'rejected') {
+    return {
+      status: 'rejected',
+      canAccess: false,
+      reason: 'Subscription request was rejected.',
+      plan_type: subscription.plan_type,
+      billing_cycle: subscription.billing_cycle,
+      payment_status: paymentStatus || null,
+      approval_status: approvalStatus,
+      subscription
+    };
+  }
+
+  if (paymentStatus && paymentStatus !== 'paid') {
+    return {
+      status: paymentStatus,
+      canAccess: false,
+      reason: 'Payment is not completed for this subscription.',
+      plan_type: subscription.plan_type,
+      billing_cycle: subscription.billing_cycle,
+      payment_status: paymentStatus,
+      approval_status: approvalStatus || null,
+      subscription
+    };
+  }
+
+  if (!subscription.is_active) {
+    return {
+      status: 'inactive',
+      canAccess: false,
+      reason: 'Subscription is inactive.',
+      plan_type: subscription.plan_type,
+      billing_cycle: subscription.billing_cycle,
+      payment_status: paymentStatus || null,
+      approval_status: approvalStatus || null,
+      subscription
+    };
+  }
+
+  if (subscription.plan_type === 'free' && subscription.trial_end_time) {
+    const trialEnd = new Date(subscription.trial_end_time).getTime();
+    if (Number.isFinite(trialEnd) && trialEnd <= now) {
+      return {
+        status: 'expired',
+        canAccess: false,
+        reason: 'Free trial has expired.',
+        plan_type: subscription.plan_type,
+        billing_cycle: subscription.billing_cycle,
+        payment_status: paymentStatus || null,
+        approval_status: approvalStatus || null,
+        subscription
+      };
+    }
+  }
+
+  if (subscription.plan_type !== 'free' && subscription.subscription_end_date) {
+    const subscriptionEnd = new Date(subscription.subscription_end_date).getTime();
+    if (Number.isFinite(subscriptionEnd) && subscriptionEnd <= now) {
+      return {
+        status: 'expired',
+        canAccess: false,
+        reason: 'Subscription has expired.',
+        plan_type: subscription.plan_type,
+        billing_cycle: subscription.billing_cycle,
+        payment_status: paymentStatus || null,
+        approval_status: approvalStatus || null,
+        subscription
+      };
+    }
+  }
+
+  return {
+    status: 'active',
+    canAccess: true,
+    reason: null,
+    plan_type: subscription.plan_type,
+    billing_cycle: subscription.billing_cycle,
+    payment_status: paymentStatus || null,
+    approval_status: approvalStatus || null,
+    subscription
   };
 };
 
@@ -98,7 +228,8 @@ const completePayment = async (req, res) => {
       billingCycle,
       amount,
       transactionId,
-      gatewayResponse: gatewayResponse || {}
+      gatewayResponse: gatewayResponse || {},
+      request: req
     });
   } else if (paymentStatus === 'failed') {
     result = await subscriptionPaymentService.processFailedPayment({
@@ -130,6 +261,46 @@ const getPaymentStatus = async (req, res) => {
 
   const status = await subscriptionPaymentService.getPaymentStatus(storeId);
   res.json(status);
+};
+
+/**
+ * Get high-level store subscription access status.
+ *
+ * @route GET /api/subscriptions/:storeId/status
+ */
+const getStoreStatus = async (req, res) => {
+  const { storeId } = req.params;
+
+  if (!storeId) {
+    throw new ValidationError('Store ID is required');
+  }
+
+  if (req.user?.storeId !== storeId && req.user?.role !== 'admin') {
+    throw new ForbiddenError('You do not have permission to access this store\'s subscription status');
+  }
+
+  const store = await executeQuery(() =>
+    supabase
+      .from('stores')
+      .select('*')
+      .eq('id', storeId)
+      .maybeSingle()
+  );
+
+  if (!store) {
+    throw new ValidationError('Store not found');
+  }
+
+  const subscription = await executeQuery(() =>
+    supabase
+      .from('subscriptions')
+      .select('*')
+      .eq('store_id', storeId)
+      .maybeSingle()
+  );
+
+  const data = toStatusPayload({ store, subscription });
+  res.json({ success: true, data });
 };
 
 /**
@@ -191,5 +362,6 @@ const getPendingRequest = async (req, res) => {
 module.exports = {
   completePayment,
   getPaymentStatus,
-  getPendingRequest
+  getPendingRequest,
+  getStoreStatus
 };

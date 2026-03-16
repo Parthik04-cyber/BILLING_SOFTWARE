@@ -44,6 +44,16 @@ router.get(
 );
 
 /**
+ * Get store subscription access status for approval/expired/rejected pages.
+ *
+ * @route GET /api/subscriptions/:storeId/status
+ */
+router.get(
+  '/:storeId/status',
+  asyncHandler(subscriptionsController.getStoreStatus)
+);
+
+/**
  * Get pending subscription request for a store
  * 
  * @route GET /api/subscriptions/:storeId/pending-request

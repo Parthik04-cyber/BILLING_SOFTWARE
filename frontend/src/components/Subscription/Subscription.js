@@ -12,11 +12,17 @@ function Subscription() {
   const { user, subscription, storeId, updateSubscription, logout } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [billingCycle, setBillingCycle] = useState('monthly'); // 'monthly' | 'yearly'
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [toast, setToast] = useState({
+    open: false,
+    title: '',
+    description: '',
+    type: 'info'
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isActivatingFree, setIsActivatingFree] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
+  const [isAssistantOpen, setIsAssistantOpen] = useState(false);
   const [assistantQuestion, setAssistantQuestion] = useState('');
   const [assistantReply, setAssistantReply] = useState('');
   const [request, setRequest] = useState(null);
@@ -38,7 +44,12 @@ function Subscription() {
     document.body.classList.add('subscription-page-active');
     const storedMessage = sessionStorage.getItem('subscriptionMessage');
     if (storedMessage) {
-      setNotice(storedMessage);
+      setToast({
+        open: true,
+        title: 'Payment submitted successfully.',
+        description: storedMessage,
+        type: 'success'
+      });
       sessionStorage.removeItem('subscriptionMessage');
     }
 
@@ -46,6 +57,16 @@ function Subscription() {
       document.body.classList.remove('subscription-page-active');
     };
   }, []);
+
+  useEffect(() => {
+    if (!toast.open) return;
+
+    const timer = setTimeout(() => {
+      setToast((prev) => ({ ...prev, open: false }));
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [toast.open, toast.title, toast.description, toast.type]);
 
   useEffect(() => {
     const fetchRequest = async () => {
@@ -203,7 +224,12 @@ function Subscription() {
       if (response.data.success) {
         setRequest(response.data.subscription || null);
         setPaymentStep('success');
-        setNotice(response.data.message);
+        setToast({
+          open: true,
+          title: 'Payment submitted successfully.',
+          description: 'Your subscription is pending admin approval.',
+          type: 'success'
+        });
         
         // Reset modal after 2 seconds
         setTimeout(() => {
@@ -321,30 +347,11 @@ function Subscription() {
           </div>
         </div>
 
-        {notice && <div className="pricing-alert info">{notice}</div>}
-        {error && <div className="pricing-alert error">{error}</div>}
-
         {subscription && (
           <div className="current-plan-badge">
             <span>Current Plan:</span>
             <strong>{subscription.planType.toUpperCase()}</strong>
             {trialTimeLeft && <span className="time-left">{trialTimeLeft}</span>}
-          </div>
-        )}
-
-        {request?.approvalStatus === 'pending' && (
-          <div className="pricing-alert pending">
-            ⏳ Your subscription is under review. Please wait for payment confirmation.
-          </div>
-        )}
-        {request?.approvalStatus === 'approved' && (
-          <div className="pricing-alert success">
-            ✓ Your subscription is approved! Access all features now.
-          </div>
-        )}
-        {request?.approvalStatus === 'rejected' && (
-          <div className="pricing-alert warning">
-            Your subscription request was rejected. Please choose another plan.
           </div>
         )}
 
@@ -424,7 +431,7 @@ function Subscription() {
 
         {selectedPlan && selectedPlan !== 'free' && (
           <div className="payment-modal-overlay" onClick={() => setSelectedPlan(null)}>
-            <div className="payment-modal" onClick={(e) => e.stopPropagation()}>
+            <div className={`payment-modal ${paymentStep === 'payment' ? 'payment-modal--form' : ''}`} onClick={(e) => e.stopPropagation()}>
               <button className="close-btn" onClick={() => setSelectedPlan(null)}>✕</button>
               
               {paymentStep === 'confirm' && (
@@ -448,7 +455,7 @@ function Subscription() {
                     <div className="qr-code-wrapper">
                       <QRCodeSVG 
                         value={generateUpiUrl(selectedPlan)}
-                        size={200}
+                        size={120}
                         level="H"
                         includeMargin={true}
                         bgColor="#ffffff"
@@ -479,66 +486,79 @@ function Subscription() {
                   {error && <div className="modal-error">{error}</div>}
                   
                   <form onSubmit={handleConfirmPayment} className="payment-form">
-                    <div className="form-group">
-                      <label>Name</label>
-                      <input
-                        type="text"
-                        value={payerName}
-                        onChange={(e) => setPayerName(e.target.value)}
-                        placeholder="Enter your name"
-                        required
-                        disabled={isSubmitting}
-                      />
+                    <div className="form-row two-cols">
+                      <div className="form-group">
+                        <label>Name</label>
+                        <input
+                          type="text"
+                          value={payerName}
+                          onChange={(e) => setPayerName(e.target.value)}
+                          placeholder="Enter your name"
+                          required
+                          disabled={isSubmitting}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Email</label>
+                        <input
+                          type="email"
+                          value={payerEmail}
+                          onChange={(e) => setPayerEmail(e.target.value)}
+                          placeholder="Enter your email"
+                          required
+                          disabled={isSubmitting}
+                        />
+                      </div>
                     </div>
 
-                    <div className="form-group">
-                      <label>Email</label>
-                      <input
-                        type="email"
-                        value={payerEmail}
-                        onChange={(e) => setPayerEmail(e.target.value)}
-                        placeholder="Enter your email"
-                        required
-                        disabled={isSubmitting}
-                      />
+                    <div className="form-row two-cols">
+                      <div className="form-group">
+                        <label>Selected Plan</label>
+                        <input
+                          type="text"
+                          value={currentPlans.find((p) => p.id === selectedPlan)?.name || selectedPlan}
+                          readOnly
+                          disabled
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Transaction ID / UTR Number</label>
+                        <input
+                          type="text"
+                          value={transactionId}
+                          onChange={(e) => setTransactionId(e.target.value)}
+                          placeholder="Enter transaction ID"
+                          required
+                          disabled={isSubmitting}
+                        />
+                      </div>
                     </div>
 
-                    <div className="form-group">
-                      <label>Selected Plan</label>
-                      <input
-                        type="text"
-                        value={currentPlans.find((p) => p.id === selectedPlan)?.name || selectedPlan}
-                        readOnly
-                        disabled
-                      />
-                    </div>
+                    <p className="helper-text helper-text-inline">
+                      Enter the transaction ID you received after completing the UPI payment.
+                    </p>
 
-                    <div className="form-group">
-                      <label>Transaction ID / UTR Number</label>
-                      <input
-                        type="text"
-                        value={transactionId}
-                        onChange={(e) => setTransactionId(e.target.value)}
-                        placeholder="Enter transaction ID after payment"
-                        required
-                        disabled={isSubmitting}
-                      />
-                      <p className="helper-text">
-                        Enter the transaction ID you received after completing the UPI payment
-                      </p>
-                    </div>
-
-                    <div className="form-group">
-                      <label>Payment Screenshot (Optional)</label>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleScreenshotChange}
-                        disabled={isSubmitting}
-                      />
-                      {screenshotName && (
-                        <p className="helper-text">Selected: {screenshotName}</p>
-                      )}
+                    <div className="form-row">
+                      <div className="form-group form-group-full">
+                        <label>Upload Screenshot (Optional)</label>
+                        <input
+                          id="payment-screenshot"
+                          className="upload-input"
+                          type="file"
+                          accept="image/*"
+                          onChange={handleScreenshotChange}
+                          disabled={isSubmitting}
+                        />
+                        <div className="upload-control">
+                          <label htmlFor="payment-screenshot" className="upload-btn">
+                            Upload screenshot
+                          </label>
+                          <span className="upload-file-name">{screenshotName || 'No file selected'}</span>
+                        </div>
+                        <p className="helper-text">PNG/JPG, max 1MB</p>
+                      </div>
                     </div>
 
                     <div className="modal-actions">
@@ -578,17 +598,65 @@ function Subscription() {
         )}
       </main>
 
-      <aside className="plan-assistant" aria-label="Plan assistant">
-        <div className="assistant-title">Ask about our plans</div>
-        <input
-          type="text"
-          value={assistantQuestion}
-          onChange={(e) => setAssistantQuestion(e.target.value)}
-          placeholder="Which plan is best for 2 stores?"
-        />
-        <button type="button" onClick={handleAskAssistant}>Chat with us</button>
-        {assistantReply && <p className="assistant-reply">{assistantReply}</p>}
-      </aside>
+      {toast.open && (
+        <div className={`subscription-toast ${toast.type}`} role="status" aria-live="polite">
+          <div className="subscription-toast-body">
+            <p className="subscription-toast-title">{toast.title}</p>
+            {toast.description && (
+              <p className="subscription-toast-desc">{toast.description}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            className="subscription-toast-btn"
+            onClick={() => setToast((prev) => ({ ...prev, open: false }))}
+          >
+            OK
+          </button>
+        </div>
+      )}
+
+      <div className="chat-widget" aria-label="Plan assistant">
+        {isAssistantOpen && (
+          <aside className="chat-panel" aria-live="polite">
+            <div className="chat-header">
+              <div className="assistant-title">Ask about our plans</div>
+              <button
+                type="button"
+                className="chat-close-btn"
+                onClick={() => setIsAssistantOpen(false)}
+                aria-label="Close chat"
+              >
+                ✕
+              </button>
+            </div>
+            <input
+              type="text"
+              value={assistantQuestion}
+              onChange={(e) => setAssistantQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAskAssistant();
+                }
+              }}
+              placeholder="Which plan is best for 2 stores?"
+            />
+            <button type="button" className="chat-send-btn" onClick={handleAskAssistant}>Ask</button>
+            {assistantReply && <p className="assistant-reply">{assistantReply}</p>}
+          </aside>
+        )}
+
+        <button
+          type="button"
+          className="chat-trigger-btn"
+          onClick={() => setIsAssistantOpen((prev) => !prev)}
+          aria-expanded={isAssistantOpen}
+          aria-label="Toggle plan chat"
+        >
+          💬 Chat
+        </button>
+      </div>
 
       <Footer />
     </div>
