@@ -9,6 +9,8 @@ const { AppError, AuthError } = require('../utils/errors');
 
 let usersSchemaCache = null;
 
+const AUTH_LIST_PAGE_SIZE = 200;
+
 const canSelectColumn = async (table, column) => {
   const { error } = await supabase.from(table).select(column).limit(1);
   return !error;
@@ -21,9 +23,13 @@ const getUsersSchema = async () => {
 
   usersSchemaCache = {
     id: await canSelectColumn('users', 'id'),
+    email: await canSelectColumn('users', 'email'),
     role: await canSelectColumn('users', 'role'),
     username: await canSelectColumn('users', 'username'),
-    full_name: await canSelectColumn('users', 'full_name')
+    full_name: await canSelectColumn('users', 'full_name'),
+    password_hash: await canSelectColumn('users', 'password_hash'),
+    is_active: await canSelectColumn('users', 'is_active'),
+    email_verified: await canSelectColumn('users', 'email_verified')
   };
 
   return usersSchemaCache;
@@ -38,6 +44,10 @@ const buildProfilePayload = async (userId, role, additionalData = {}) => {
 
   const payload = { id: userId };
 
+  if (schema.email && additionalData.email !== undefined) {
+    payload.email = String(additionalData.email || '').trim().toLowerCase();
+  }
+
   if (schema.role && role !== undefined) {
     payload.role = role;
   }
@@ -51,6 +61,41 @@ const buildProfilePayload = async (userId, role, additionalData = {}) => {
   }
 
   return payload;
+};
+
+const findAuthUserByEmail = async (email) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+
+  if (!normalizedEmail) {
+    return null;
+  }
+
+  let page = 1;
+
+  while (true) {
+    const { data, error } = await supabase.auth.admin.listUsers({
+      page,
+      perPage: AUTH_LIST_PAGE_SIZE
+    });
+
+    if (error) {
+      throw new AppError(error.message, error.status || 500, 'SUPABASE_AUTH_ERROR', error);
+    }
+
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const match = users.find((user) => String(user?.email || '').toLowerCase() === normalizedEmail);
+    if (match) {
+      return match;
+    }
+
+    if (users.length < AUTH_LIST_PAGE_SIZE) {
+      break;
+    }
+
+    page += 1;
+  }
+
+  return null;
 };
 
 /**
@@ -75,46 +120,157 @@ async function createUser(email, password, role = 'store', additionalData = {}) 
 
     const normalizedEmail = email.toLowerCase();
 
+    const existingAuthUser = await findAuthUserByEmail(normalizedEmail);
+    const existingProfile = await findUserByEmail(normalizedEmail);
+
+    if (existingAuthUser) {
+      throw new AppError('User with this email already exists', 409);
+    }
+
+    if (existingProfile) {
+      throw new AppError(
+        'Account profile exists without authentication record. Please contact support to re-sync this account.',
+        409,
+        'PROFILE_AUTH_OUT_OF_SYNC'
+      );
+    }
+
     // 1. Create user in Supabase Auth (auth.users)
-    const { data: authData, error: authError } = await supabase.auth.signUp({
+    // Use signUp flow for store registration so Auth remains the source of truth.
+    let { data: authData, error: authError } = await supabase.auth.signUp({
       email: normalizedEmail,
       password,
       options: {
         data: {
           role,
           ...additionalData
-        },
-        emailRedirectTo: process.env.PUBLIC_API_BASE_URL || 'http://localhost:5000'
+        }
       }
     });
 
     if (authError) {
       // Handle specific auth errors
-      if (/already\s+registered|user\s+already\s+registered/i.test(authError.message)) {
+      const authMessage = String(authError?.message || '');
+      const normalizedAuthMessage = authMessage.toLowerCase();
+      const authCode = String(authError?.code || '').toLowerCase();
+
+      const confirmationDeliveryFailure =
+        normalizedAuthMessage.includes('error sending confirmation email')
+        || authCode === 'unexpected_failure';
+
+      if (confirmationDeliveryFailure) {
+        // signUp can fail when SMTP/email template settings are broken.
+        // Keep auth as source-of-truth by ensuring the auth user exists.
+        const possiblyCreatedUser = await findAuthUserByEmail(normalizedEmail);
+        if (possiblyCreatedUser?.id) {
+          authData = { user: possiblyCreatedUser };
+          authError = null;
+        } else {
+          const { data: fallbackAuthData, error: fallbackAuthError } = await supabase.auth.admin.createUser({
+            email: normalizedEmail,
+            password,
+            email_confirm: true,
+            user_metadata: {
+              role,
+              ...additionalData
+            }
+          });
+
+          if (fallbackAuthError) {
+            throw new AppError(fallbackAuthError.message, fallbackAuthError.status || 500, 'SUPABASE_AUTH_ERROR', fallbackAuthError);
+          }
+
+          if (!fallbackAuthData?.user?.id) {
+            throw new AppError('Failed to create user in Supabase Auth after signUp fallback', 500, 'SUPABASE_AUTH_FALLBACK_FAILED');
+          }
+
+          authData = { user: fallbackAuthData.user };
+          authError = null;
+        }
+      }
+    }
+
+    if (authError) {
+      const authMessage = String(authError?.message || '');
+      const normalizedAuthMessage = authMessage.toLowerCase();
+      const authCode = String(authError?.code || '').toLowerCase();
+
+      const isDuplicateEmail =
+        /already\s+registered|user\s+already\s+registered|already\s+been\s+registered|email\s+address\s+already/i.test(normalizedAuthMessage)
+        || authCode === 'email_exists';
+
+      if (isDuplicateEmail) {
         throw new AppError('User with this email already exists', 409);
       }
+
+      if (Number(authError?.status) === 422) {
+        throw new AppError(authMessage || 'Invalid registration data', 400, 'VALIDATION_ERROR', authError);
+      }
+
       throw new AppError(authError.message, authError.status || 500, 'SUPABASE_AUTH_ERROR', authError);
     }
 
-    if (!authData?.user) {
+    if (!authData?.user?.id) {
       throw new AppError('Failed to create user', 500);
     }
+
+    const authUserId = authData.user.id;
 
     // 2. Create profile in public.users using the same ID.
     // Registration must not proceed unless this row exists, because stores.owner_id
     // may reference public.users(id) via foreign key.
-    const profileData = await buildProfilePayload(authData.user.id, role, additionalData);
+    const profileData = await buildProfilePayload(authUserId, role, {
+      ...additionalData,
+      email: normalizedEmail
+    });
 
-    await executeQuery(() =>
-      supabase
-        .from('users')
-        .upsert(profileData, { onConflict: 'id' })
-        .select()
-        .single()
-    );
+    if (String(profileData.id) !== String(authUserId)) {
+      throw new AppError('Profile ID mismatch. Expected profile id to match auth user id.', 500);
+    }
+
+    try {
+      await executeQuery(() =>
+        supabase
+          .from('users')
+          .upsert(profileData, { onConflict: 'id' })
+          .select()
+          .single()
+      );
+    } catch (profileError) {
+      const message = String(profileError?.message || '').toLowerCase();
+      const pgCode = String(profileError?.details?.code || profileError?.code || '').toLowerCase();
+
+      // Compensating rollback: if profile creation fails, remove auth user to avoid drift.
+      try {
+        const { error: rollbackError } = await supabase.auth.admin.deleteUser(authUserId);
+        if (rollbackError) {
+          console.error('Failed to rollback auth user after profile failure:', rollbackError.message);
+        }
+      } catch (rollbackError) {
+        console.error('Unexpected rollback failure while deleting auth user:', rollbackError.message);
+      }
+
+      if (message.includes('duplicate key') || message.includes('users_email') || message.includes('users_email_key')) {
+        throw new AppError(
+          'Registration conflict: email exists in profile table but not in auth. Please run profile/auth reconciliation.',
+          409,
+          'PROFILE_AUTH_OUT_OF_SYNC'
+        );
+      }
+
+      if (message.includes('row-level security') || message.includes('violates row-level security') || pgCode === '42501') {
+        throw new AppError('Registration blocked by database security policy. Please contact support or verify users INSERT RLS policy.', 500, 'RLS_INSERT_BLOCKED');
+      }
+
+      if (message.includes('foreign key') || pgCode === '23503') {
+        throw new AppError('Registration failed due to profile linkage error. Please try again.', 500, 'PROFILE_LINK_ERROR');
+      }
+
+      throw profileError;
+    }
 
     return {
-      id: authData.user.id,
+      id: authUserId,
       email: authData.user.email,
       role: role,
       ...additionalData
@@ -126,12 +282,43 @@ async function createUser(email, password, role = 'store', additionalData = {}) 
 }
 
 /**
- * Find user by email (Supabase Auth handles this internally)
- * This function is deprecated - use authenticateUser instead
+ * Find user by email in public.users profile table (best-effort helper)
  */
 async function findUserByEmail(email) {
-  console.warn('findUserByEmail is deprecated - use authenticateUser or Supabase Auth methods');
-  return null;
+  try {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+
+    if (!normalizedEmail) {
+      return null;
+    }
+
+    const schema = await getUsersSchema();
+
+    if (!schema.email) {
+      // Legacy email lookup is unavailable if the users table has no email column.
+      return null;
+    }
+
+    const selectFields = ['id'];
+    if (schema.email) selectFields.push('email');
+    if (schema.role) selectFields.push('role');
+    if (schema.username) selectFields.push('username');
+    if (schema.full_name) selectFields.push('full_name');
+    if (schema.password_hash) selectFields.push('password_hash');
+    if (schema.is_active) selectFields.push('is_active');
+    if (schema.email_verified) selectFields.push('email_verified');
+
+    return await executeQuery(() =>
+      supabase
+        .from('users')
+        .select(selectFields.join(', '))
+        .eq('email', normalizedEmail)
+        .maybeSingle()
+    );
+  } catch (error) {
+    console.error('Error finding user profile by email:', error);
+    return null;
+  }
 }
 
 /**
@@ -171,7 +358,7 @@ async function verifyPassword(plainPassword, hashedPassword) {
  * @returns {Promise<Object>} User object with profile data
  */
 async function authenticateUser(email, password) {
-  const normalizedEmail = String(email || '').toLowerCase();
+  const normalizedEmail = String(email || '').trim().toLowerCase();
 
   // Authenticate with Supabase Auth
   const { data, error } = await supabase.auth.signInWithPassword({
@@ -180,7 +367,7 @@ async function authenticateUser(email, password) {
   });
 
   if (error || !data?.user) {
-    console.error('Authentication failed:', error?.message);
+    console.error('Supabase authentication failed:', error?.message || 'Unknown auth error');
     throw new AuthError('Invalid credentials');
   }
 
@@ -196,8 +383,13 @@ async function authenticateUser(email, password) {
     try {
       // Only insert fields that we know exist (id, role, username)
       const profileData = await buildProfilePayload(data.user.id, role, {
-        username
+        username,
+        email: normalizedEmail
       });
+
+      if (String(profileData.id) !== String(data.user.id)) {
+        throw new AppError('Profile ID mismatch. Expected profile id to match auth user id.', 500);
+      }
 
       profile = await executeQuery(() =>
         supabase

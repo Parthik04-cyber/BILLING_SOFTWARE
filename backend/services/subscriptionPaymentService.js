@@ -60,11 +60,31 @@ const getAuthUserEmail = async (userId) => {
   try {
     const { data, error } = await supabase.auth.admin.getUserById(userId);
     if (error) {
-      return '';
+      const fallbackProfile = await executeQuery(() =>
+        supabase
+          .from('users')
+          .select('email')
+          .eq('id', userId)
+          .maybeSingle()
+      );
+
+      return fallbackProfile?.email || '';
     }
     return data?.user?.email || '';
   } catch (error) {
-    return '';
+    try {
+      const fallbackProfile = await executeQuery(() =>
+        supabase
+          .from('users')
+          .select('email')
+          .eq('id', userId)
+          .maybeSingle()
+      );
+
+      return fallbackProfile?.email || '';
+    } catch (_fallbackError) {
+      return '';
+    }
   }
 };
 
@@ -87,6 +107,12 @@ const getPaymentsSchemaSupport = async () => {
   };
 
   return paymentsSchemaCache;
+};
+
+const isUniqueViolation = (error) => {
+  const code = String(error?.code || '').toLowerCase();
+  const message = String(error?.message || '').toLowerCase();
+  return code === '23505' || message.includes('duplicate key') || message.includes('unique constraint');
 };
 
 /**
@@ -190,7 +216,7 @@ const processSuccessfulPayment = async ({
 
   const subscriptionsSchema = await getSubscriptionsSchemaSupport();
 
-  // Idempotency guard: if transaction is already tied to a subscription, return it.
+  // UTR must be globally unique across all requests.
   if (subscriptionsSchema.transactionId) {
     const duplicateByTxn = await executeQuery(() =>
       supabase
@@ -201,31 +227,7 @@ const processSuccessfulPayment = async ({
     );
 
     if (duplicateByTxn) {
-      if (duplicateByTxn.store_id !== storeId) {
-        throw new ValidationError('Transaction ID already belongs to another store');
-      }
-
-      return {
-        success: true,
-        subscription: {
-          id: duplicateByTxn.id,
-          store_id: duplicateByTxn.store_id,
-          plan_type: duplicateByTxn.plan_type,
-          billing_cycle: duplicateByTxn.billing_cycle,
-          payment_status: duplicateByTxn.payment_status,
-          approval_status: duplicateByTxn.approval_status,
-          is_active: duplicateByTxn.is_active,
-          amount: duplicateByTxn.amount
-        },
-        store: {
-          id: store.id,
-          name: store.name || store.store_name || 'Store',
-          owner_email: store.owner_email || ownerProfile?.email || ownerAuthEmail || ''
-        },
-        message: 'Duplicate payment submission ignored. Existing payment request is already recorded.',
-        idempotent: true,
-        emailSent: true
-      };
+      throw new ValidationError('UTR already exists. Please enter a unique UTR.');
     }
   }
 
@@ -235,7 +237,7 @@ const processSuccessfulPayment = async ({
   };
 
   if (subscriptionsSchema.paymentStatus) {
-    subscriptionPayload.payment_status = 'paid';
+    subscriptionPayload.payment_status = 'pending';
   }
   if (subscriptionsSchema.approvalStatus) {
     subscriptionPayload.approval_status = 'pending';
@@ -287,32 +289,12 @@ const processSuccessfulPayment = async ({
       throw new ValidationError('Store already has an active approved subscription');
     }
 
-    if (subscription.approval_status === 'pending' && subscription.payment_status === 'paid') {
+    if (subscription.approval_status === 'pending' && ['pending', 'paid'].includes(subscription.payment_status)) {
       if (subscriptionsSchema.transactionId && normalizeText(subscription.transaction_id) !== normalizedTransactionId) {
-        throw new ValidationError('A paid subscription request is already pending admin approval');
+        throw new ValidationError('A payment request is already pending admin approval for this store');
       }
 
-      return {
-        success: true,
-        subscription: {
-          id: subscription.id,
-          store_id: subscription.store_id,
-          plan_type: subscription.plan_type,
-          billing_cycle: subscription.billing_cycle,
-          payment_status: subscription.payment_status,
-          approval_status: subscription.approval_status,
-          is_active: subscription.is_active,
-          amount: subscription.amount
-        },
-        store: {
-          id: store.id,
-          name: store.name || store.store_name || 'Store',
-          owner_email: store.owner_email || ownerProfile?.email || ownerAuthEmail || ''
-        },
-        message: 'Payment already submitted and awaiting admin approval.',
-        idempotent: true,
-        emailSent: true
-      };
+      throw new ValidationError('UTR already submitted for pending approval. Duplicate submission is not allowed.');
     }
 
     // Update existing subscription after payment
@@ -336,23 +318,18 @@ const processSuccessfulPayment = async ({
   if (paymentsSchema.subscriptionId) paymentPayload.subscription_id = subscription.id;
   if (paymentsSchema.amount) paymentPayload.amount = numericAmount;
   if (paymentsSchema.currency) paymentPayload.currency = 'INR';
-  if (paymentsSchema.status) paymentPayload.status = 'paid';
+  if (paymentsSchema.status) paymentPayload.status = 'pending';
   if (paymentsSchema.gateway) paymentPayload.gateway = paymentGateway;
   if (paymentsSchema.razorpayPaymentId) paymentPayload.razorpay_payment_id = normalizedTransactionId;
   if (paymentsSchema.rawEvent) paymentPayload.raw_event = mergedGatewayResponse;
-  if (paymentsSchema.capturedAt) paymentPayload.captured_at = new Date().toISOString();
+  if (paymentsSchema.capturedAt) paymentPayload.captured_at = null;
 
   try {
     if (Object.keys(paymentPayload).length > 0 && paymentsSchema.razorpayPaymentId) {
       await executeQuery(() =>
-      supabase
-        .from('payments')
-        .upsert(
-          paymentPayload,
-          {
-            onConflict: 'razorpay_payment_id'
-          }
-        )
+        supabase
+          .from('payments')
+          .insert(paymentPayload)
       );
     } else if (Object.keys(paymentPayload).length > 0) {
       await executeQuery(() =>
@@ -362,6 +339,9 @@ const processSuccessfulPayment = async ({
       );
     }
   } catch (paymentPersistError) {
+    if (isUniqueViolation(paymentPersistError)) {
+      throw new ValidationError('UTR already exists. Please enter a unique UTR.');
+    }
     console.warn(`Payment audit persistence skipped: ${paymentPersistError.message}`);
   }
 

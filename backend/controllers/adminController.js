@@ -1,4 +1,14 @@
-const { getDashboardMetrics, getAllStores, getAllUsers, deleteStore, suspendStore, suspendUser, deleteUser } = require('../services/adminService');
+const {
+  getDashboardMetrics,
+  getAllStores,
+  getAllUsers,
+  getAllInvoices,
+  deleteStore,
+  suspendStore,
+  suspendUser,
+  deleteUser
+} = require('../services/adminService');
+const { getAdminSettings, saveAdminSettings } = require('../services/adminSettingsService');
 
 const dashboard = async (req, res) => {
   const metrics = await getDashboardMetrics();
@@ -13,6 +23,21 @@ const stores = async (req, res) => {
 const users = async (req, res) => {
   const userList = await getAllUsers();
   res.json(userList);
+};
+
+const invoices = async (req, res) => {
+  const invoiceList = await getAllInvoices();
+  res.json(invoiceList);
+};
+
+const getSettings = async (req, res) => {
+  const settings = await getAdminSettings();
+  res.json(settings);
+};
+
+const updateSettings = async (req, res) => {
+  const settings = await saveAdminSettings(req.body || {});
+  res.json(settings);
 };
 
 const removeStore = async (req, res) => {
@@ -42,7 +67,8 @@ const suspendStoreHandler = async (req, res) => {
   res.json({
     message: 'Store suspended successfully',
     store: {
-      _id: store._id,
+      _id: store._id || store.id,
+      id: store.id || store._id,
       name: store.name,
       status: store.status,
       owner: store.owner
@@ -62,7 +88,8 @@ const suspendUserHandler = async (req, res) => {
   res.json({
     message: 'User suspended successfully',
     user: {
-      _id: user._id,
+      _id: user._id || user.id,
+      id: user.id || user._id,
       username: user.username,
       email: user.email,
       status: user.status,
@@ -90,6 +117,9 @@ module.exports = {
   dashboard,
   stores,
   users,
+  invoices,
+  getSettings,
+  updateSettings,
   removeStore,
   suspendStoreHandler,
   suspendUserHandler,

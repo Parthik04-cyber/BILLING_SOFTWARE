@@ -180,7 +180,7 @@ function Subscription() {
     setError('');
 
     if (!transactionId.trim()) {
-      setError('Please enter transaction ID');
+      setError('Please enter UTR');
       return;
     }
 
@@ -463,7 +463,7 @@ function Subscription() {
                       />
                     </div>
                     <div className="upi-payment-info">
-                      <p className="upi-apps-list">Pay with GPay • PhonePe • Paytm • BHIM</p>
+                      <p className="upi-apps-list">Pay with any UPI app: GPay • Paytm • CRED • PhonePe • BHIM</p>
                     </div>
                   </div>
 
@@ -474,7 +474,7 @@ function Subscription() {
                       onClick={handleActivate}
                       disabled={isSubmitting}
                     >
-                      {isSubmitting ? 'Processing...' : 'Next: Enter Transaction ID'}
+                      {isSubmitting ? 'Processing...' : 'Next: Enter UTR'}
                     </button>
                   </div>
                 </>
@@ -482,7 +482,7 @@ function Subscription() {
 
               {paymentStep === 'payment' && (
                 <>
-                  <h2>Enter Transaction Details</h2>
+                  <h2>Enter Payment Details</h2>
                   {error && <div className="modal-error">{error}</div>}
                   
                   <form onSubmit={handleConfirmPayment} className="payment-form">
@@ -524,21 +524,18 @@ function Subscription() {
                       </div>
 
                       <div className="form-group">
-                        <label>Transaction ID / UTR Number</label>
+                        <label>UTR (Unique Transaction Reference)</label>
                         <input
                           type="text"
                           value={transactionId}
                           onChange={(e) => setTransactionId(e.target.value)}
-                          placeholder="Enter transaction ID"
+                          placeholder="Enter UTR"
                           required
                           disabled={isSubmitting}
                         />
+                        <p className="helper-text">UTR must be unique.</p>
                       </div>
                     </div>
-
-                    <p className="helper-text helper-text-inline">
-                      Enter the transaction ID you received after completing the UPI payment.
-                    </p>
 
                     <div className="form-row">
                       <div className="form-group form-group-full">
@@ -588,7 +585,7 @@ function Subscription() {
                     <div style={{ fontSize: '48px', marginBottom: '16px' }}>✓</div>
                     <h2>Payment Successful!</h2>
                     <p style={{ color: '#666', marginTop: '12px' }}>
-                      Your subscription request is under admin review. You'll be notified once it's approved.
+                      Payment submitted. Your account is now waiting for admin approval.
                     </p>
                   </div>
                 </>

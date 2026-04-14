@@ -24,7 +24,9 @@ function AdminUsers() {
     fetchUsers();
   }, []);
 
-  const formatDate = (date) => new Date(date).toLocaleDateString('en-IN');
+  const getUserId = (user) => user._id || user.id;
+
+  const formatDate = (date) => (date ? new Date(date).toLocaleDateString('en-IN') : 'N/A');
 
   const handleSuspendUser = async (userId) => {
     if (!window.confirm('Are you sure you want to suspend this user?')) {
@@ -37,7 +39,7 @@ function AdminUsers() {
       
       // Update user in list
       setUsers(users.map(user =>
-        user._id === userId ? { ...user, status: 'suspended' } : user
+        getUserId(user) === userId ? { ...user, status: 'suspended' } : user
       ));
       
       setError('');
@@ -59,7 +61,7 @@ function AdminUsers() {
       await api.delete(`/admin/users/${userId}`);
       
       // Remove user from list
-      setUsers(users.filter(user => user._id !== userId));
+      setUsers(users.filter(user => getUserId(user) !== userId));
       
       setError('');
     } catch (err) {
@@ -103,12 +105,12 @@ function AdminUsers() {
               <span>Created</span>
             </div>
             {adminUsers.map((user) => (
-              <div key={user._id} className="table-row">
+              <div key={getUserId(user)} className="table-row">
                 <strong>{user.username}</strong>
                 <span>{user.email}</span>
                 <span className="role-badge admin">Admin</span>
                 <span className={`status-badge ${user.status || 'active'}`}>{user.status || 'active'}</span>
-                <span>{formatDate(user.createdAt)}</span>
+                <span>{formatDate(user.createdAt || user.created_at)}</span>
               </div>
             ))}
           </div>
@@ -130,33 +132,35 @@ function AdminUsers() {
               <span>Created</span>
               <span>Actions</span>
             </div>
-            {storeUsers.map((user) => (
-              <div key={user._id} className="table-row">
+            {storeUsers.map((user) => {
+              const userId = getUserId(user);
+              return (
+              <div key={userId} className="table-row">
                 <strong>{user.username}</strong>
                 <span>{user.email}</span>
                 <span className="role-badge store">Store</span>
                 <span className={`status-badge ${user.status || 'active'}`}>{user.status || 'active'}</span>
-                <span>{formatDate(user.createdAt)}</span>
+                <span>{formatDate(user.createdAt || user.created_at)}</span>
                 <div className="quick-actions">
                   {(user.status || 'active') !== 'suspended' && (
                     <button
                       className="action-btn suspend"
-                      onClick={() => handleSuspendUser(user._id)}
-                      disabled={actioningId === user._id}
+                      onClick={() => handleSuspendUser(userId)}
+                      disabled={actioningId === userId}
                     >
-                      {actioningId === user._id ? '...' : 'Suspend'}
+                      {actioningId === userId ? '...' : 'Suspend'}
                     </button>
                   )}
                   <button
                     className="action-btn delete"
-                    onClick={() => handleDeleteUser(user._id)}
-                    disabled={actioningId === user._id}
+                    onClick={() => handleDeleteUser(userId)}
+                    disabled={actioningId === userId}
                   >
-                    {actioningId === user._id ? '...' : 'Delete'}
+                    {actioningId === userId ? '...' : 'Delete'}
                   </button>
                 </div>
               </div>
-            ))}
+            )})}
           </div>
         )}
       </div>

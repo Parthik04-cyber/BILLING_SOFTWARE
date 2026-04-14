@@ -12,6 +12,7 @@ function AdminLayout() {
   const menuItems = [
     { label: 'Dashboard', to: '/admin/dashboard', icon: '📊' },
     { label: 'Stores', to: '/admin/stores', icon: '🏪' },
+    { label: 'Analytics', to: '/admin/analytics', icon: '📈' },
     { label: 'Subscription Requests', to: '/admin/subscriptions', icon: '📝' },
     { label: 'Settings', to: '/admin/settings', icon: '⚙️' }
   ];

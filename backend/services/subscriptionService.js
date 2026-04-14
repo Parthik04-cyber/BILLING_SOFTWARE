@@ -242,8 +242,8 @@ const approveSubscription = async (subscriptionId) => {
     };
   }
 
-  if (subscription.payment_status && subscription.payment_status !== 'paid') {
-    throw new ValidationError('Cannot approve subscription without successful payment');
+  if (subscription.payment_status && !['pending', 'paid'].includes(subscription.payment_status)) {
+    throw new ValidationError('Cannot approve subscription when payment status is failed');
   }
 
   // Calculate end date based on plan type
@@ -415,7 +415,6 @@ const getPendingSubscriptions = async () => {
         store:stores(id, name, owner_id),
         payment:payments(id, amount, created_at)
       `)
-      .eq('payment_status', 'paid')
       .eq('approval_status', 'pending')
       .order('created_at', { ascending: false })
   );

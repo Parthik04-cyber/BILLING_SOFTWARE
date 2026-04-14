@@ -74,17 +74,7 @@ function AdminSettings() {
   const handleSave = async () => {
     setLoading(true);
     try {
-      const formData = new FormData();
-      Object.keys(settings).forEach((key) => {
-        formData.append(key, settings[key]);
-      });
-      if (logo) {
-        formData.append('logo', logo);
-      }
-
-      await api.post('/admin/settings', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      await api.put('/admin/settings', settings);
 
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);

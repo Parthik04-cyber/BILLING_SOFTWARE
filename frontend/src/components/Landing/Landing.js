@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import heroMockup from './hero-dashboard.svg';
-import { getPlanCatalog } from '../../constants/plans';
 import Footer from '../Footer/Footer';
 import './Landing.css';
 
@@ -44,9 +43,89 @@ const features = [
   }
 ];
 
-function Landing() {
-  const pricing = getPlanCatalog({ billingCycle: 'monthly' });
+const pricingPlans = [
+  {
+    name: 'Free',
+    tone: 'dark',
+    price: '₹0',
+    period: '/ trial',
+    description: 'Read-only dashboard for getting started.',
+    cta: 'Start Trial',
+    ctaClass: 'lp-button lp-button-outline lp-price-cta lp-price-cta-subtle',
+    features: [
+      { label: 'Read-only dashboard', type: 'check' },
+      { label: 'View products & customers', type: 'check' },
+      { label: 'Reports preview', type: 'check' },
+      { label: 'No add/edit/delete', type: 'check' },
+      { label: 'No invoice generation', type: 'cross' },
+      { label: 'No GST billing', type: 'cross' },
+      { label: 'No export', type: 'cross' },
+      { label: 'No multi-user', type: 'cross' }
+    ]
+  },
+  {
+    name: 'Medium',
+    tone: 'standard',
+    price: '₹1',
+    period: '/ month (incl. GST)',
+    description: 'Built for small teams that need core billing tools.',
+    cta: 'Get Started',
+    ctaClass: 'lp-button lp-button-outline lp-price-cta lp-price-cta-light',
+    features: [
+      { label: 'GST billing', type: 'check' },
+      { label: 'Customer management', type: 'check' },
+      { label: 'Product management', type: 'check' },
+      { label: 'PDF export', type: 'check' },
+      { label: 'Partial payments', type: 'check' },
+      { label: 'Limited invoices (1000/month)', type: 'check' },
+      { label: 'Email support', type: 'check' },
+      { label: 'No AI insights', type: 'cross' },
+      { label: 'No advanced analytics', type: 'cross' }
+    ]
+  },
+  {
+    name: 'Pro',
+    tone: 'highlight',
+    price: '₹3',
+    period: '/ month (incl. GST)',
+    description: 'For growing stores that need automation and deeper control.',
+    cta: 'Upgrade Now',
+    ctaClass: 'lp-button lp-button-gradient lp-price-cta lp-price-cta-solid',
+    badge: 'Most Popular',
+    features: [
+      { label: 'Everything in Medium', type: 'check' },
+      { label: 'Unlimited invoices', type: 'check' },
+      { label: 'Advanced analytics', type: 'check' },
+      { label: 'Multi-user roles', type: 'check' },
+      { label: 'Auto backup', type: 'check' },
+      { label: 'Payment aging reports', type: 'check' },
+      { label: 'Priority support', type: 'check' },
+      { label: 'Advanced export', type: 'check' }
+    ]
+  }
+];
 
+const renderFeatureIcon = (type) => {
+  if (type === 'cross') {
+    return (
+      <span className="lp-cross" aria-hidden="true">
+        <svg viewBox="0 0 20 20" role="img" aria-hidden="true">
+          <path d="M5.3 4.3a1 1 0 0 0-1.4 1.4L8.6 10l-4.7 4.3a1 1 0 0 0 1.4 1.4L10 11.4l4.7 4.3a1 1 0 0 0 1.4-1.4L11.4 10l4.7-4.3a1 1 0 0 0-1.4-1.4L10 8.6 5.3 4.3Z" />
+        </svg>
+      </span>
+    );
+  }
+
+  return (
+    <span className="lp-check" aria-hidden="true">
+      <svg viewBox="0 0 20 20" role="img" aria-hidden="true">
+        <path d="m8.4 13.4-3-3a1 1 0 0 0-1.4 1.4l3.7 3.7a1 1 0 0 0 1.4 0l7.2-7.2a1 1 0 0 0-1.4-1.4l-6.5 6.5Z" />
+      </svg>
+    </span>
+  );
+};
+
+function Landing() {
   return (
     <div className="landing-page">
       <div className="landing-bg" aria-hidden="true">
@@ -124,61 +203,47 @@ function Landing() {
       <section id="pricing" className="lp-section lp-section-muted">
         <div className="lp-container">
           <div className="lp-section-heading">
-            <h2>Simple pricing that scales with your store</h2>
-            <p>Choose the plan that matches your store size today and upgrade anytime.</p>
+            <h2>Simple &amp; Transparent Pricing</h2>
+            <p>Choose a plan that fits your business needs.</p>
           </div>
-          <div className="lp-pricing">
-            {pricing.map((plan) => (
-              <div
-                key={plan.id}
-                className={`lp-card lp-price-card ${plan.highlight ? 'highlight' : ''} ${plan.isDark ? 'dark' : ''}`}
+
+          <div className="lp-pricing" aria-label="Pricing and subscription plans">
+            {pricingPlans.map((plan) => (
+              <article
+                key={plan.name}
+                className={`lp-price-card ${plan.tone} ${plan.tone === 'highlight' ? 'highlight' : ''}`}
               >
-                {plan.tag && <span className="lp-tag">{plan.tag}</span>}
+                {plan.badge ? <span className="lp-tag">{plan.badge}</span> : null}
+
                 <div className="lp-price-header">
                   <h3>{plan.name}</h3>
-                  <div className="lp-price">
-                    <span className="lp-amount">{plan.price}</span>
-                    <span className="lp-period">{plan.cycle}</span>
+                  <div className="lp-price" aria-label={`${plan.price} ${plan.period}`}>
+                    <span className="lp-currency">{plan.price}</span>
+                    <span className="lp-period">{plan.period}</span>
                   </div>
-                  <p className="lp-muted lp-plan-desc">{plan.description}</p>
+                  <p className="lp-plan-desc">{plan.description}</p>
                 </div>
 
-                <div className="lp-plan-facts">
-                  <h4 className="lp-plan-section-title">Plan Includes</h4>
-                  {plan.summary.map((item) => (
-                    <div key={`${plan.id}-${item.label}`} className="lp-plan-fact-row">
-                      <span className="lp-plan-fact-label">{item.label}</span>
-                      <span className="lp-plan-fact-value">{item.value}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <Link
-                  className={`lp-button ${plan.highlight ? 'lp-button-gradient' : 'lp-button-outline'} ${plan.id === 'free' ? 'lp-button-current' : ''}`}
-                  to="/register"
-                >
-                  {plan.landingCta}
-                </Link>
-
-                <h4 className="lp-plan-section-title">Feature Details</h4>
                 <ul className="lp-features-list">
-                  {plan.features.map((feature, idx) => (
-                    <li key={idx} className={feature.included ? 'included' : 'excluded'}>
-                      {feature.included ? (
-                        <svg className="lp-check" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd"/>
-                        </svg>
-                      ) : (
-                        <svg className="lp-cross" viewBox="0 0 20 20" fill="currentColor">
-                          <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd"/>
-                        </svg>
-                      )}
-                      <span>{feature.name}</span>
+                  {plan.features.map((feature) => (
+                    <li key={feature.label} className={feature.type === 'cross' ? 'excluded' : ''}>
+                      {renderFeatureIcon(feature.type)}
+                      <span>{feature.label}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
+
+                <Link className={plan.ctaClass} to="/login">
+                  {plan.cta}
+                </Link>
+              </article>
             ))}
+          </div>
+
+          <div className="lp-pricing-note" aria-label="Pricing assurances">
+            <span>✔ No hidden charges</span>
+            <span>✔ Cancel anytime</span>
+            <span>✔ 7-day free trial</span>
           </div>
         </div>
       </section>

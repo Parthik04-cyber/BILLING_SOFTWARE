@@ -3,7 +3,7 @@
  * Shown to users whose store subscription is pending admin approval
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
@@ -17,21 +17,30 @@ const WaitingForApproval = () => {
   const [subscription, setSubscription] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [checkInterval, setCheckInterval] = useState(null);
+  const intervalRef = useRef(null);
 
-  useEffect(() => {
-    fetchSubscriptionStatus();
+  const clearPolling = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  }, []);
 
-    // Check status every 10 seconds
-    const interval = setInterval(fetchSubscriptionStatus, 10000);
-    setCheckInterval(interval);
+  const redirectToLoginOnApproval = useCallback(async () => {
+    sessionStorage.setItem('approvalMessage', 'Your payment has been approved. Please login to continue.');
+    await logout();
+    navigate('/login', { replace: true });
+  }, [logout, navigate]);
 
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [storeId]);
+  const isApprovedStatus = useCallback((status) => {
+    if (!status) return false;
+    const state = String(status.status || '').toLowerCase();
+    const approvalSnake = String(status.approval_status || '').toLowerCase();
+    const approvalCamel = String(status.approvalStatus || '').toLowerCase();
+    return (state === 'active' && Boolean(status.canAccess)) || approvalSnake === 'approved' || approvalCamel === 'approved';
+  }, []);
 
-  const fetchSubscriptionStatus = async () => {
+  const fetchSubscriptionStatus = useCallback(async () => {
     try {
       if (!storeId) return;
 
@@ -41,27 +50,59 @@ const WaitingForApproval = () => {
       if (status) {
         setSubscription(status);
 
-        // If approved, redirect to dashboard
-        if (status.status === 'active' && status.canAccess) {
-          if (checkInterval) clearInterval(checkInterval);
-          navigate(`/dashboard/${storeId}`);
+        // If approved/active, force re-login and redirect to login page.
+        if (isApprovedStatus(status)) {
+          clearPolling();
+          await redirectToLoginOnApproval();
+          return;
         }
 
         // If rejected, redirect to rejected page
-        if (status.status === 'rejected') {
-          if (checkInterval) clearInterval(checkInterval);
+        if (String(status.status || '').toLowerCase() === 'rejected') {
+          clearPolling();
           navigate(`/approval-rejected/${storeId}`, {
             state: { reason: status.reason }
           });
+          return;
         }
       }
+      setError('');
     } catch (err) {
       console.error('Error fetching subscription status:', err);
       setError('Failed to fetch subscription status. Please try again later.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [clearPolling, isApprovedStatus, navigate, redirectToLoginOnApproval, storeId]);
+
+  useEffect(() => {
+    fetchSubscriptionStatus();
+
+    // Check status periodically
+    intervalRef.current = setInterval(() => {
+      fetchSubscriptionStatus();
+    }, 10000);
+
+    // Re-check immediately when tab becomes active/focused
+    const handleFocus = () => {
+      fetchSubscriptionStatus();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchSubscriptionStatus();
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearPolling();
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [clearPolling, fetchSubscriptionStatus]);
 
   const handleLogout = async () => {
     await logout();
@@ -127,7 +168,9 @@ const WaitingForApproval = () => {
 
           <div className="detail-item">
             <span className="label">Status:</span>
-            <span className="value status-badge pending">Pending Review</span>
+            <span className="value status-badge pending">
+              {String(subscription?.status || 'pending').replace(/_/g, ' ')}
+            </span>
           </div>
         </div>
 

@@ -15,22 +15,19 @@ export function AuthProvider({ children }) {
   const [trialTimeoutId, setTrialTimeoutId] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const getStoredValue = (key) => sessionStorage.getItem(key) || localStorage.getItem(key);
+  const getStoredValue = (key) => sessionStorage.getItem(key);
 
   const setAuthStorage = (key, value) => {
     if (value === null || value === undefined || value === '') {
       sessionStorage.removeItem(key);
-      localStorage.removeItem(key);
       return;
     }
     sessionStorage.setItem(key, value);
-    localStorage.setItem(key, value);
   };
 
   const clearAuthStorage = (keys) => {
     keys.forEach((key) => {
       sessionStorage.removeItem(key);
-      localStorage.removeItem(key);
     });
   };
 

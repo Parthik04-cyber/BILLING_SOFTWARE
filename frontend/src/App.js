@@ -11,6 +11,7 @@ import AdminDashboard from './components/Admin/AdminDashboard';
 import AdminStores from './components/Admin/AdminStores';
 import AdminUsers from './components/Admin/AdminUsers';
 import AdminInvoices from './components/Admin/AdminInvoices';
+import AdminAnalytics from './components/Admin/AdminAnalytics';
 import AdminSettings from './components/Admin/AdminSettings';
 import AdminSubscriptionRequests from './components/Admin/AdminSubscriptionRequests';
 import Customers from './components/Customers/Customers';
@@ -30,6 +31,7 @@ import Subscription from './components/Subscription/Subscription';
 import WaitingForApproval from './components/Auth/WaitingForApproval';
 import ApprovalRejected from './components/Auth/ApprovalRejected';
 import TrialExpired from './components/Auth/TrialExpired';
+import Terms from './components/Legal/Terms';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 function getStoreEntryPath(subscription, storeId) {
@@ -122,8 +124,9 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
-      <Route path="/login" element={user ? <Navigate to={homePath} /> : <Login />} />
+      <Route path="/login" element={<Login />} />
       <Route path="/register" element={user ? <Navigate to={homePath} /> : <Register />} />
+      <Route path="/terms" element={<Terms />} />
       <Route path="/payment" element={<Payment />} />
       <Route path="/forgot-password" element={user ? <Navigate to={homePath} /> : <ForgotPassword />} />
       <Route path="/verify-otp" element={user ? <Navigate to={homePath} /> : <VerifyOTP />} />
@@ -142,6 +145,7 @@ function AppRoutes() {
             <Route path="/admin/stores" element={<AdminStores />} />
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/invoices" element={<AdminInvoices />} />
+            <Route path="/admin/analytics" element={<AdminAnalytics />} />
             <Route path="/admin/subscriptions" element={<AdminSubscriptionRequests />} />
             <Route path="/admin/settings" element={<AdminSettings />} />
             <Route path="/dashboard" element={<Navigate to="/admin/dashboard" />} />

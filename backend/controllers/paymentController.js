@@ -1,6 +1,6 @@
 const { validatePaymentCreate, validatePaymentUpdate } = require('../validators/paymentValidator');
 const paymentService = require('../services/paymentService');
-const Invoice = require('../models/Invoice');
+const subscriptionPaymentService = require('../services/subscriptionPaymentService');
 const { getStoreFilter, requireStoreId } = require('../utils/storeScope');
 const { ValidationError } = require('../utils/errors');
 const { stripUndefined } = require('../utils/sanitize');
@@ -18,13 +18,6 @@ const getById = async (req, res) => {
 const create = async (req, res) => {
   const payload = validatePaymentCreate(req.body);
   const storeId = requireStoreId(req);
-
-  if (payload.invoice) {
-    const invoice = await Invoice.findOne({ _id: payload.invoice, store: storeId });
-    if (!invoice) {
-      throw new ValidationError('Invoice not found for this store');
-    }
-  }
 
   const payment = await paymentService.createPayment({
     ...payload,
@@ -84,26 +77,41 @@ const completeSubscriptionPayment = async (req, res) => {
     throw new ValidationError('Invalid amount');
   }
 
-  const result = await paymentService.handleSubscriptionPaymentCompletion({
-    userId: req.user.id,
-    transactionId: transactionId.trim(),
-    paymentStatus,
-    amount,
-    planType,
-    billingCycle,
-    gatewayResponse: {
-      timestamp: new Date().toISOString(),
-      method: 'upi'
-    }
-  });
+  const storeId = req.user?.storeId;
+  if (!storeId) {
+    throw new ValidationError('Store ID is required');
+  }
 
-  res.status(201).json({
-    success: true,
-    payment: result.payment,
-    subscriptionRequest: result.subscriptionRequest,
-    message: result.message,
-    status: paymentStatus
-  });
+  let result;
+
+  if (paymentStatus === 'success') {
+    result = await subscriptionPaymentService.processSuccessfulPayment({
+      storeId,
+      planType,
+      billingCycle,
+      amount,
+      transactionId: transactionId.trim(),
+      gatewayResponse: {
+        timestamp: new Date().toISOString(),
+        method: 'upi'
+      },
+      request: req
+    });
+  } else if (paymentStatus === 'failed') {
+    result = await subscriptionPaymentService.processFailedPayment({
+      storeId,
+      planType,
+      billingCycle,
+      amount,
+      transactionId: transactionId.trim(),
+      failureReason: 'Payment marked as failed by user'
+    });
+  } else {
+    result = await subscriptionPaymentService.getPaymentStatus(storeId);
+  }
+
+  const statusCode = paymentStatus === 'success' ? 201 : paymentStatus === 'failed' ? 400 : 200;
+  res.status(statusCode).json(result);
 };
 
 module.exports = {

@@ -247,8 +247,36 @@ const getAllUsers = async () => {
       .order('created_at', { ascending: false })
   );
 
-  // Exclude password field (already not selected)
-  return users;
+  return (users || []).map((user) => ({
+    _id: user.id,
+    id: user.id,
+    email: user.email || '',
+    username: user.username || '',
+    role: user.role || 'store',
+    status: user.status || 'active',
+    createdAt: user.created_at || null
+  }));
+};
+
+const getAllInvoices = async () => {
+  const rows = await executeQuery(() =>
+    supabase
+      .from('invoices')
+      .select('id, store_id, invoice_number, customer_name, total, status, created_at')
+      .order('created_at', { ascending: false })
+      .limit(500)
+  );
+
+  return (rows || []).map((invoice) => ({
+    _id: invoice.id,
+    id: invoice.id,
+    storeId: invoice.store_id || null,
+    invoiceNumber: invoice.invoice_number || '',
+    customerName: invoice.customer_name || 'Customer',
+    total: Number(invoice.total || 0),
+    status: invoice.status || 'pending',
+    createdAt: invoice.created_at || null
+  }));
 };
 
 /**
@@ -376,6 +404,7 @@ const suspendStore = async (storeId) => {
 
   return {
     _id: updatedStore.id,
+    id: updatedStore.id,
     name: updatedStore.name,
     status: updatedStore.status,
     owner: updatedStore.owner
@@ -411,6 +440,7 @@ const suspendUser = async (userId) => {
 
   return {
     _id: updatedUser.id,
+    id: updatedUser.id,
     email: updatedUser.email,
     username: updatedUser.username,
     role: updatedUser.role,
@@ -424,6 +454,7 @@ const suspendUser = async (userId) => {
  * @returns {object} - Deletion summary
  */
 const deleteUser = async (userId) => {
+  const schema = await getAdminSchemaSupport();
   const user = await executeQuery(() =>
     supabase
       .from('users')
@@ -451,12 +482,17 @@ const deleteUser = async (userId) => {
 
   try {
     // Find stores owned by this user
-    const stores = await executeQuery(() =>
-      supabase
-        .from('stores')
-        .select('id')
-        .eq('owner', userId)
-    );
+    let storesQuery = supabase
+      .from('stores')
+      .select('id');
+
+    if (schema.stores.ownerId) {
+      storesQuery = storesQuery.eq('owner_id', userId);
+    } else if (schema.stores.owner) {
+      storesQuery = storesQuery.eq('owner', userId);
+    }
+
+    const stores = await executeQuery(() => storesQuery);
 
     const storeIds = stores.map(s => s.id);
 
@@ -508,6 +544,7 @@ module.exports = {
   getDashboardMetrics,
   getAllStores,
   getAllUsers,
+  getAllInvoices,
   deleteStore,
   suspendStore,
   suspendUser,

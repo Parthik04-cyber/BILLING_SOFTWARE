@@ -63,6 +63,7 @@ const mapRequest = (subscription, store, user) => {
   planType: subscription.plan_type || 'unknown',
   billingCycle: subscription.billing_cycle || '-',
   amount: Number(subscription.amount || 0),
+  utr: subscription.transaction_id || confirmation.transactionId || '-',
   transactionId: subscription.transaction_id || confirmation.transactionId || '-',
   screenshotDataUrl: confirmation.screenshotDataUrl || null,
   screenshotName: confirmation.screenshotName || null,

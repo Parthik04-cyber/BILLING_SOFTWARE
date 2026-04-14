@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import './Auth.css';
@@ -32,6 +32,7 @@ function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [stores, setStores] = useState([]);
@@ -40,6 +41,14 @@ function Login() {
   const [loginType, setLoginType] = useState('store'); // 'admin' or 'store'
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const message = sessionStorage.getItem('approvalMessage');
+    if (message) {
+      setSuccessMessage(message);
+      sessionStorage.removeItem('approvalMessage');
+    }
+  }, []);
 
   const resolveDestination = (role) => (role === 'admin' ? '/admin/dashboard' : '/dashboard');
 
@@ -240,6 +249,12 @@ function Login() {
             {error && (
               <div className="error-message show">
                 {error}
+              </div>
+            )}
+
+            {successMessage && (
+              <div className="success-message show">
+                {successMessage}
               </div>
             )}
 

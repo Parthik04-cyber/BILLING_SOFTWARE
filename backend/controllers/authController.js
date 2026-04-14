@@ -11,7 +11,8 @@ const {
   validateSwitchStore,
 } = require("../validators/authValidator");
 const { ValidationError, AuthError, AppError } = require("../utils/errors");
-const MAX_STORES_PER_EMAIL = 3;
+
+const isDuplicateEmailTestingEnabled = () => String(process.env.ALLOW_DUPLICATE_EMAIL_REGISTRATION || '').toLowerCase() === 'true';
 
 const signToken = (user, storeId) => {
   const payload = { userId: user.id, role: user.role || "store" };
@@ -208,128 +209,135 @@ const serializeSubscription = (subscription) => {
 };
 
 const register = async (req, res) => {
-  console.info("Register request received", {
-    email: req.body?.email,
-    username: req.body?.username,
-    storeName: req.body?.storeName,
-    planSelectionDeferred: true
-  });
-
-  const { username, email, password, storeName } = validateRegister(req.body);
-
-  if (password.length < 8) {
-    throw new ValidationError("Password must be at least 8 characters long");
-  }
-
-  // 1. Create user in Supabase Auth + profile with username.
-  // If email already exists, authenticate and allow adding another store (up to MAX_STORES_PER_EMAIL).
-  let user;
   try {
-    user = await userService.createUser(email, password, 'store', { username });
+    console.info("Register request received", {
+      email: req.body?.email,
+      username: req.body?.username,
+      storeName: req.body?.storeName,
+      planSelectionDeferred: true
+    });
+
+    const { username, email, password, storeName } = validateRegister(req.body);
+
+    if (password.length < 8) {
+      throw new ValidationError("Password must be at least 8 characters long");
+    }
+
+    // 1. Create user in Supabase Auth + profile with username.
+    let user;
+    try {
+      user = await userService.createUser(email, password, 'store', { username });
+    } catch (error) {
+      if (error?.code === 'PROFILE_AUTH_OUT_OF_SYNC') {
+        throw new AppError(error.message, 409, error.code, error.details);
+      }
+
+      const duplicateUser = error?.status === 409 || /already\s+exists|already\s+registered/i.test(error?.message || '');
+      if (!duplicateUser) {
+        throw error;
+      }
+
+      if (!isDuplicateEmailTestingEnabled()) {
+        throw new ValidationError('Email already exists. Please login with this email.');
+      }
+
+      // Testing mode: allow re-registration with an existing email by reusing the
+      // existing auth account (password must match).
+      user = await userService.authenticateUser(email, password);
+      if (getUserRole(user) !== 'store') {
+        throw new ValidationError('This email is not registered as a store account.');
+      }
+    }
+
+    if (!user?.id) {
+      throw new AppError('User lookup failed before store registration', 500);
+    }
+
+    const profile = await userService.findUserById(user.id);
+    if (!profile) {
+      throw new AppError('User profile was not created. Store registration aborted.', 500);
+    }
+
+    const schemaSupport = await getSchemaSupport();
+    const resolvedStoreName = storeName || `${username || email.split('@')[0]}'s Store`;
+
+    const storePayload = {
+      owner_id: profile.id
+    };
+
+    if (schemaSupport.stores.name) {
+      storePayload.name = resolvedStoreName;
+    } else if (schemaSupport.stores.storeName) {
+      storePayload.store_name = resolvedStoreName;
+    }
+
+    if (schemaSupport.stores.status) {
+      storePayload.status = 'pending';
+    }
+
+    if (schemaSupport.stores.approvalStatus) {
+      storePayload.approval_status = 'pending';
+    }
+
+    if (schemaSupport.stores.isActive) {
+      storePayload.is_active = false;
+    }
+
+    // 2. Create store in Supabase
+    const store = await executeQuery(() =>
+      supabase.from('stores').insert({
+        ...storePayload
+      }).select().single()
+    );
+
+    // Notify admin for one-click approval/rejection from email.
+    try {
+      const baseUrl = resolvePublicApiBaseUrl({ request: req, requirePublic: true });
+      const links = {
+        approve: generateStoreApprovalLink(store.id, 'approve', baseUrl),
+        reject: generateStoreApprovalLink(store.id, 'reject', baseUrl)
+      };
+
+      await sendStoreRegistrationApprovalEmail(
+        store,
+        { email: user.email, username },
+        links
+      );
+    } catch (error) {
+      console.error('Failed to send store registration approval email:', error.message);
+      // Do not fail registration when email delivery fails.
+    }
+
+    const role = getUserRole(user);
+    const token = signToken({ id: user.id, role }, store.id);
+
+    res.status(201).json({
+      token,
+      user: {
+        id: user.id,
+        username: username || null,
+        email: user.email,
+        role,
+      },
+      storeId: store.id,
+      storeName: store.name || store.store_name || resolvedStoreName,
+      store: {
+        id: store.id,
+        name: store.name || store.store_name || resolvedStoreName,
+        status: store.status || store.approval_status || null
+      },
+      subscription: null,
+      needsPayment: false,
+      requiresSubscriptionSelection: true
+    });
   } catch (error) {
-    const duplicateUser = error?.status === 409 || /already\s+exists|already\s+registered/i.test(error?.message || '');
-    if (!duplicateUser) {
+    if (error instanceof ValidationError || error instanceof AppError) {
       throw error;
     }
 
-    user = await userService.authenticateUser(email, password);
-    if (getUserRole(user) !== 'store') {
-      throw new ValidationError('This email is not registered as a store account.');
-    }
+    console.error('Unhandled register error:', error);
+    throw new AppError('Registration failed due to an unexpected server error. Please try again.', 500, 'REGISTER_FAILED');
   }
-
-  if (!user?.id) {
-    throw new AppError('User lookup failed before store registration', 500);
-  }
-
-  const profile = await userService.findUserById(user.id);
-  if (!profile) {
-    throw new AppError('User profile was not created. Store registration aborted.', 500);
-  }
-
-  const existingStores = await executeQuery(() =>
-    supabase
-      .from('stores')
-      .select('id')
-      .eq('owner_id', profile.id)
-  );
-
-  if ((existingStores || []).length >= MAX_STORES_PER_EMAIL) {
-    throw new ValidationError(`Maximum ${MAX_STORES_PER_EMAIL} stores are allowed per email.`);
-  }
-
-  const schemaSupport = await getSchemaSupport();
-  const resolvedStoreName = storeName || `${username || email.split('@')[0]}'s Store`;
-
-  const storePayload = {
-    owner_id: profile.id
-  };
-
-  if (schemaSupport.stores.name) {
-    storePayload.name = resolvedStoreName;
-  } else if (schemaSupport.stores.storeName) {
-    storePayload.store_name = resolvedStoreName;
-  }
-
-  if (schemaSupport.stores.status) {
-    storePayload.status = 'pending';
-  }
-
-  if (schemaSupport.stores.approvalStatus) {
-    storePayload.approval_status = 'pending';
-  }
-
-  if (schemaSupport.stores.isActive) {
-    storePayload.is_active = false;
-  }
-
-  // 2. Create store in Supabase
-  const store = await executeQuery(() =>
-    supabase.from('stores').insert({
-      ...storePayload
-    }).select().single()
-  );
-
-  // Notify admin for one-click approval/rejection from email.
-  try {
-    const baseUrl = resolvePublicApiBaseUrl({ request: req, requirePublic: true });
-    const links = {
-      approve: generateStoreApprovalLink(store.id, 'approve', baseUrl),
-      reject: generateStoreApprovalLink(store.id, 'reject', baseUrl)
-    };
-
-    await sendStoreRegistrationApprovalEmail(
-      store,
-      { email: user.email, username },
-      links
-    );
-  } catch (error) {
-    console.error('Failed to send store registration approval email:', error.message);
-    // Do not fail registration when email delivery fails.
-  }
-
-  const role = getUserRole(user);
-  const token = signToken({ id: user.id, role }, store.id);
-
-  res.status(201).json({
-    token,
-    user: {
-      id: user.id,
-      username: username || null,
-      email: user.email,
-      role,
-    },
-    storeId: store.id,
-    storeName: store.name || store.store_name || resolvedStoreName,
-    store: {
-      id: store.id,
-      name: store.name || store.store_name || resolvedStoreName,
-      status: store.status || store.approval_status || null
-    },
-    subscription: null,
-    needsPayment: false,
-    requiresSubscriptionSelection: true
-  });
 };
 
 const activateFreeTrial = async (req, res) => {
@@ -365,6 +373,16 @@ const activateFreeTrial = async (req, res) => {
 };
 
 const login = async (req, res) => {
+  if (String(process.env.AUTH_DEBUG || '').toLowerCase() === 'true') {
+    console.info('Login payload received', {
+      hasEmail: Boolean(req.body?.email),
+      email: String(req.body?.email || '').trim().toLowerCase(),
+      hasPassword: Boolean(req.body?.password),
+      passwordLength: String(req.body?.password || '').length,
+      hasStoreId: Boolean(req.body?.storeId)
+    });
+  }
+
   const { email, password, storeId: selectedStoreId } = validateLogin(req.body);
 
   const user = await userService.authenticateUser(email, password);
@@ -565,7 +583,7 @@ const completeSubscriptionPayment = async (req, res) => {
   }
 
   if (!transactionId || !String(transactionId).trim()) {
-    throw new ValidationError('Transaction ID is required');
+    throw new ValidationError('UTR is required');
   }
 
   const normalizedConfirmation = {
@@ -595,12 +613,15 @@ const completeSubscriptionPayment = async (req, res) => {
 
       res.json({
         success: true,
-        message: 'Payment successful! Your subscription is pending admin approval. You will be notified once reviewed.',
+        message: 'Payment submitted successfully. Your account is pending admin approval.',
         subscription: serializeSubscription(result.subscription),
         store: result.store
       });
     } catch (error) {
       console.error('Error processing payment:', error);
+      if (error instanceof ValidationError) {
+        throw error;
+      }
       throw new ValidationError('Failed to process payment', {
         reason: error.message,
         payloadSummary: {

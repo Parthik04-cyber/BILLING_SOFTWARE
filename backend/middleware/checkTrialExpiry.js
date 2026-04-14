@@ -1,8 +1,5 @@
-const Subscription = require('../models/Subscription');
-const User = require('../models/User');
+const subscriptionService = require('../services/subscriptionService');
 const { PaymentRequiredError } = require('../utils/errors');
-
-const TRIAL_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
 const checkTrialExpiry = async (req, res, next) => {
   try {
@@ -11,65 +8,28 @@ const checkTrialExpiry = async (req, res, next) => {
       return next();
     }
 
-    // Skip if no user (unauthenticated routes)
-    if (!req.user?.id) {
+    const storeId = req.user?.storeId || req.params?.storeId || req.body?.storeId || req.query?.storeId;
+
+    // Skip if we cannot determine the store context
+    if (!storeId) {
       return next();
     }
 
-    // Get user subscription
-    const subscription = await Subscription.findOne({ userId: req.user.id });
+    const subscription = await subscriptionService.getSubscriptionByStoreId(storeId);
 
-    // CRITICAL: Only apply trial expiry logic to FREE plan users
-    // Medium and Pro users should NEVER be blocked by this middleware
     if (!subscription) {
-      return next(); // No subscription - let checkSubscription handle it
+      return next();
     }
 
-    // If user is on PAID plan (medium or pro), skip ALL trial checks
-    if (subscription.planType === 'medium' || subscription.planType === 'pro') {
-      return next(); // PAID USER - SKIP TRIAL CHECK
+    if (subscription.plan_type !== 'free') {
+      return next();
     }
 
-    // Below logic ONLY applies to FREE plan users
-    if (subscription.planType !== 'free') {
-      return next(); // Safety check - skip if not free
+    const isExpired = await subscriptionService.isSubscriptionExpired(subscription.id);
+    if (isExpired) {
+      return next(new PaymentRequiredError('Your free trial has expired. Please upgrade to continue.'));
     }
 
-    // Check if free trial subscription is active
-    if (subscription.status !== 'active') {
-      return next(new PaymentRequiredError('Your free trial has ended. Please upgrade to continue.'));
-    }
-
-    // Get user to check trial start time
-    const user = await User.findById(req.user.id);
-    if (!user) {
-      return next(new PaymentRequiredError('User not found.'));
-    }
-
-    // If user has trialStartTime, check if 10 minutes have passed
-    if (user.trialStartTime) {
-      const now = Date.now();
-      const trialStart = new Date(user.trialStartTime).getTime();
-      const elapsed = now - trialStart;
-
-      if (elapsed >= TRIAL_DURATION_MS) {
-        // Trial has expired - update subscription status
-        subscription.status = 'expired';
-        subscription.endDate = new Date(trialStart + TRIAL_DURATION_MS);
-        await subscription.save();
-
-        return next(new PaymentRequiredError('Your free trial has expired. Please upgrade to continue.'));
-      }
-
-      // Update subscription endDate to match trialStartTime + 10 minutes
-      const calculatedEndDate = new Date(trialStart + TRIAL_DURATION_MS);
-      if (subscription.endDate.getTime() !== calculatedEndDate.getTime()) {
-        subscription.endDate = calculatedEndDate;
-        await subscription.save();
-      }
-    }
-
-    // Trial is still active
     return next();
   } catch (error) {
     return next(error);

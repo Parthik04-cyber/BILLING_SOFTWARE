@@ -1,6 +1,5 @@
-const Store = require('../models/Store');
 const { validateStoreCreate, validateStoreUpdate } = require('../validators/storeValidator');
-const { ValidationError, ForbiddenError, NotFoundError } = require('../utils/errors');
+const { ValidationError, ForbiddenError } = require('../utils/errors');
 const { listStores, getStoreById, createStore, updateStore } = require('../services/storeService');
 const { stripUndefined } = require('../utils/sanitize');
 
@@ -35,10 +34,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
   const payload = stripUndefined(validateStoreUpdate(req.body));
-  const store = await Store.findById(req.params.id);
-  if (!store) {
-    throw new NotFoundError('Store not found');
-  }
+  const store = await getStoreById(req.params.id);
   if (req.user.role !== 'admin' && String(store.owner) !== String(req.user.id)) {
     throw new ForbiddenError('Access denied');
   }

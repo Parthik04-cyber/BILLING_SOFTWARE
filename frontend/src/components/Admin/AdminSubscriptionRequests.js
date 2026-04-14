@@ -156,18 +156,18 @@ function AdminSubscriptionRequests() {
       </div>
 
       {/* Filters & Search */}
-      <div className="filters-section">
-        <div className="search-box">
+      <div className="requests-filters-row">
+        <div className="requests-search-wrap">
           <input
             type="text"
             placeholder="Search by name or email..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="search-input"
+            className="requests-search-input"
           />
         </div>
-        <div className="filter-dropdown">
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="status-select">
+        <div className="requests-filter-wrap">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="requests-status-select">
             <option value="all">All Status</option>
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
@@ -188,7 +188,7 @@ function AdminSubscriptionRequests() {
               <span>User</span>
               <span>Email</span>
               <span>Plan</span>
-              <span>Transaction ID</span>
+              <span>UTR</span>
               <span>Screenshot</span>
               <span>Status</span>
               <span>Requested</span>
@@ -199,7 +199,7 @@ function AdminSubscriptionRequests() {
                 <strong>{request.user?.username || 'Unknown'}</strong>
                 <span>{request.user?.email || '-'}</span>
                 <span className="plan-pill">{request.planType}</span>
-                <span>{request.transactionId || '-'}</span>
+                <span>{request.utr || request.transactionId || '-'}</span>
                 <span>
                   {request.screenshotDataUrl ? (
                     <a href={request.screenshotDataUrl} target="_blank" rel="noreferrer">View</a>
